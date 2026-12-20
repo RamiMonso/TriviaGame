@@ -15,7 +15,7 @@ from game_manager import (
     get_game_store,
     get_leaderboard,
 )
-from styles import esc, inject_styles, render_html
+from styles import esc, inject_styles, player_avatar_html, render_html
 
 st.set_page_config(
     page_title="QuizGlass | חידון אינטראקטיבי לקורס",
@@ -28,6 +28,7 @@ inject_styles()
 store = get_game_store()
 
 HEBREW_LETTERS = ["א", "ב", "ג", "ד", "ה", "ו"]
+OPTION_SHAPES = ["◆", "●", "▲", "■", "★", "✦"]
 
 
 def get_secret(key: str, default: str = "") -> str:
@@ -70,14 +71,15 @@ def restore_from_query_params() -> None:
             st.session_state["player_id"] = str(pid_param)
 
 
-def make_qr_bytes(url: str) -> bytes:
+def make_qr_data_uri(url: str) -> str:
     qr = qrcode.QRCode(version=1, box_size=8, border=2)
     qr.add_data(url)
     qr.make(fit=True)
-    img = qr.make_image(fill_color="#0f172a", back_color="#ffffff")
+    img = qr.make_image(fill_color="#090e1f", back_color="#ffffff")
     buf = io.BytesIO()
     img.save(buf, format="PNG")
-    return buf.getvalue()
+    b64 = base64.b64encode(buf.getvalue()).decode("ascii")
+    return f"data:image/png;base64,{b64}"
 
 
 def uploaded_image_to_data_uri(uploaded_file) -> Optional[str]:
@@ -99,22 +101,61 @@ def uploaded_image_to_data_uri(uploaded_file) -> Optional[str]:
         return None
 
 
-def render_timer_bar(remaining: float, duration: int) -> None:
+def render_timer_hud(
+    remaining: float,
+    duration: int,
+    q_idx: int,
+    total_q: int,
+    q_type_label: str,
+    answered_badge: str = "",
+) -> None:
     pct = max(0.0, min(100.0, (remaining / max(1, duration)) * 100.0))
+    secs = int(remaining + 0.99) if remaining > 0 else 0
+
     if pct > 50:
+        stroke = "#22d3ee"
         gradient = "linear-gradient(90deg, #06b6d4, #10b981)"
+        glow = "rgba(34, 211, 238, 0.55)"
     elif pct > 22:
+        stroke = "#fbbf24"
         gradient = "linear-gradient(90deg, #f59e0b, #fbbf24)"
+        glow = "rgba(251, 191, 36, 0.55)"
     else:
+        stroke = "#fb7185"
         gradient = "linear-gradient(90deg, #f43f5e, #fb7185)"
+        glow = "rgba(244, 63, 94, 0.65)"
+
+    radius = 26
+    circumference = 2 * 3.14159265 * radius
+    dash_offset = circumference * (1.0 - pct / 100.0)
+
+    right_pill = f'<span class="hud-metric-pill" style="color:#a5f3fc;">{answered_badge}</span>' if answered_badge else ""
 
     render_html(f"""
-    <div style="display:flex; justify-content:space-between; align-items:center; margin-top:4px;">
-        <span style="font-weight:800; color:#e2e8f0;">⏱️ זמן שנותר</span>
-        <span style="font-weight:900; font-size:1.35rem; color:#ffffff;">{int(remaining + 0.99) if remaining > 0 else 0} שנ'</span>
-    </div>
-    <div class="timer-wrapper">
-        <div class="timer-fill" style="width:{pct:.1f}%; background:{gradient};"></div>
+    <div class="timer-hud">
+        <div class="timer-ring-wrap">
+            <svg class="timer-ring-svg" viewBox="0 0 64 64">
+                <circle cx="32" cy="32" r="{radius}" fill="none" stroke="rgba(255,255,255,0.10)" stroke-width="5.5" />
+                <circle cx="32" cy="32" r="{radius}" fill="none" stroke="{stroke}" stroke-width="5.5"
+                        stroke-linecap="round"
+                        stroke-dasharray="{circumference:.2f}"
+                        stroke-dashoffset="{dash_offset:.2f}"
+                        style="filter: drop-shadow(0 0 6px {glow}); transition: stroke-dashoffset 0.85s linear;" />
+            </svg>
+            <span class="hud-timer-num">{secs}</span>
+        </div>
+        <div class="timer-bar-col">
+            <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px;">
+                <div>
+                    <span class="badge-pill">שאלה {q_idx + 1} מתוך {total_q}</span>
+                    <span class="badge-pill badge-cyan">{esc(q_type_label)}</span>
+                </div>
+                {right_pill}
+            </div>
+            <div class="timer-track">
+                <div class="timer-fill" style="width:{pct:.1f}%; background:{gradient}; box-shadow:0 0 14px {glow};"></div>
+            </div>
+        </div>
     </div>
     """)
 
@@ -126,66 +167,81 @@ def render_home() -> None:
     prefill_code = str(st.query_params.get("room", "")).strip()
 
     render_html("""
-    <div class="glass-card" style="text-align:center; padding: 34px 24px;">
-        <div class="badge-pill">⚡ פלטפורמת טריוויה חיה לקורס</div>
-        <h1 class="hero-title">QuizGlass — חידון סיכום אינטראקטיבי</h1>
-        <p class="hero-subtitle">הצטרפו ישירות מהדפדפן בנייד עם קוד משחק, התחרו במהירות ובדיוק, וכבשו את הפודיום!</p>
+    <div class="glass-hero">
+        <div class="badge-pill badge-cyan">
+            <span class="live-dot"></span>
+            פלטפורמת טריוויה חיה לקורס
+        </div>
+        <h1 class="hero-title">QuizGlass</h1>
+        <p class="hero-subtitle">
+            הצטרפו ישירות מהדפדפן בנייד עם קוד משחק, התחרו במהירות ובדיוק בזמן אמת, וכבשו את הפודיום.
+        </p>
     </div>
     """)
 
     col_player, col_admin = st.columns([1.25, 1], gap="large")
 
     with col_player:
-        render_html("""
-        <div class="glass-card-compact">
-            <h2 style="margin:0 0 6px 0; font-weight:900;">📱 כניסת משתתף / שחקן</h2>
-            <p style="margin:0; color:#cbd5e1;">הזן את קוד המשחק שמופיע על המסך ואת שמך.</p>
-        </div>
-        """)
-        join_code = st.text_input(
-            "קוד חדר המשחק (למשל 4821)",
-            value=prefill_code,
-            placeholder="הזן קוד בן 4 ספרות...",
-            key="home_join_code",
-        )
-        join_name = st.text_input(
-            "השם שלך (יוצג על המסך הראשי)",
-            placeholder="לדוגמה: נועה לוי",
-            key="home_join_name",
-        )
-        if st.button("הצטרף למשחק 🚀", type="primary", width="stretch", key="btn_join_game"):
-            ok, msg, pid = store.join_room(join_code, join_name)
-            if ok and pid:
-                clean_code = join_code.strip()
-                st.session_state["role"] = "player"
-                st.session_state["player_room_code"] = clean_code
-                st.session_state["player_id"] = pid
-                st.query_params["room"] = clean_code
-                st.query_params["pid"] = pid
-                st.rerun()
-            else:
-                st.error(msg)
+        with st.container(border=True):
+            render_html("""
+            <div class="card-kicker">
+                <span class="icon-orb icon-orb-indigo">📱</span>
+                <div>
+                    <h2 style="margin:0; font-size:1.38rem; font-weight:900;">כניסת משתתף / שחקן</h2>
+                    <p style="margin:2px 0 0 0; color:#94a3b8; font-size:0.95rem;">הזן את קוד המשחק מהמסך ואת שמך כדי להיכנס ללובי</p>
+                </div>
+            </div>
+            """)
+            join_code = st.text_input(
+                "קוד חדר המשחק",
+                value=prefill_code,
+                placeholder="לדוגמה: 4821",
+                key="home_join_code",
+            )
+            join_name = st.text_input(
+                "השם שלך (יוצג על המסך הראשי)",
+                placeholder="לדוגמה: נועה לוי",
+                key="home_join_name",
+            )
+            st.write("")
+            if st.button("הצטרף למשחק 🚀", type="primary", width="stretch", key="btn_join_game"):
+                ok, msg, pid = store.join_room(join_code, join_name)
+                if ok and pid:
+                    clean_code = join_code.strip()
+                    st.session_state["role"] = "player"
+                    st.session_state["player_room_code"] = clean_code
+                    st.session_state["player_id"] = pid
+                    st.query_params["room"] = clean_code
+                    st.query_params["pid"] = pid
+                    st.rerun()
+                else:
+                    st.error(msg)
 
     with col_admin:
-        render_html("""
-        <div class="glass-card-compact">
-            <h2 style="margin:0 0 6px 0; font-weight:900;">🎛️ כניסת מנהל / מנחה</h2>
-            <p style="margin:0; color:#cbd5e1;">בניית שאלונים, פתיחת חדר ושליטה במסך המקרן.</p>
-        </div>
-        """)
-        pwd = st.text_input(
-            "סיסמת מנהל",
-            type="password",
-            placeholder="הזן סיסמה...",
-            key="home_admin_pwd",
-        )
-        if st.button("כניסה לאזור המנהל 🔐", type="secondary", width="stretch", key="btn_admin_login"):
-            if pwd == ADMIN_PASSWORD:
-                st.session_state["role"] = "admin"
-                st.rerun()
-            else:
-                st.error("סיסמת מנהל שגויה.")
-        st.caption("ברירת המחדל היא `1234` (ניתן לשנות דרך Secrets ב-Streamlit תחת `ADMIN_PASSWORD`).")
+        with st.container(border=True):
+            render_html("""
+            <div class="card-kicker">
+                <span class="icon-orb icon-orb-pink">🎛️</span>
+                <div>
+                    <h2 style="margin:0; font-size:1.38rem; font-weight:900;">כניסת מנהל / מנחה</h2>
+                    <p style="margin:2px 0 0 0; color:#94a3b8; font-size:0.95rem;">עריכת שאלונים, פתיחת חדר ושליטה במסך המקרן</p>
+                </div>
+            </div>
+            """)
+            pwd = st.text_input(
+                "סיסמת מנהל",
+                type="password",
+                placeholder="הזן סיסמה...",
+                key="home_admin_pwd",
+            )
+            st.write("")
+            if st.button("כניסה לאזור המנהל 🔐", type="secondary", width="stretch", key="btn_admin_login"):
+                if pwd == ADMIN_PASSWORD:
+                    st.session_state["role"] = "admin"
+                    st.rerun()
+                else:
+                    st.error("סיסמת מנהל שגויה.")
+            st.caption("ברירת המחדל היא `1234` (ניתן לשנות דרך Secrets ב-Streamlit תחת `ADMIN_PASSWORD`).")
 
 
 # ==========================================
@@ -209,42 +265,43 @@ def start_editing_quiz(quiz: Optional[dict]) -> None:
 def render_quiz_editor() -> None:
     quizzes = store.list_quizzes()
 
-    col_sel, col_new, col_up = st.columns([2, 1, 1.5], gap="medium")
-    with col_sel:
-        quiz_options = {q["id"]: f"{q['title']} ({len(q['questions'])} שאלות)" for q in quizzes}
-        if quiz_options:
-            selected_id = st.selectbox(
-                "בחר שאלון קיים לעריכה",
-                options=list(quiz_options.keys()),
-                format_func=lambda k: quiz_options[k],
-                key="editor_select_quiz",
-            )
-            if st.button("טען שאלון לעריכה ✏️", width="stretch", key="btn_load_edit"):
-                start_editing_quiz(store.get_quiz(selected_id))
+    with st.container(border=True):
+        col_sel, col_new, col_up = st.columns([2, 1, 1.5], gap="medium")
+        with col_sel:
+            quiz_options = {q["id"]: f"{q['title']} ({len(q['questions'])} שאלות)" for q in quizzes}
+            if quiz_options:
+                selected_id = st.selectbox(
+                    "בחר שאלון קיים לעריכה",
+                    options=list(quiz_options.keys()),
+                    format_func=lambda k: quiz_options[k],
+                    key="editor_select_quiz",
+                )
+                if st.button("טען שאלון לעריכה ✏️", width="stretch", key="btn_load_edit"):
+                    start_editing_quiz(store.get_quiz(selected_id))
+                    st.rerun()
+
+        with col_new:
+            st.write("")
+            st.write("")
+            if st.button("➕ צור שאלון חדש", type="primary", width="stretch", key="btn_new_quiz"):
+                start_editing_quiz(None)
                 st.rerun()
 
-    with col_new:
-        st.write("")
-        st.write("")
-        if st.button("➕ צור שאלון חדש", type="primary", width="stretch", key="btn_new_quiz"):
-            start_editing_quiz(None)
-            st.rerun()
-
-    with col_up:
-        uploaded_json = st.file_uploader(
-            "ייבוא שאלון (JSON)",
-            type=["json"],
-            key="upload_quiz_json",
-        )
-        if uploaded_json is not None:
-            if st.button("טען קובץ JSON 📥", width="stretch", key="btn_import_json"):
-                ok, msg, imported = store.import_quiz_json(uploaded_json.getvalue())
-                if ok and imported:
-                    st.success(msg)
-                    start_editing_quiz(imported)
-                    st.rerun()
-                else:
-                    st.error(msg)
+        with col_up:
+            uploaded_json = st.file_uploader(
+                "ייבוא שאלון (JSON)",
+                type=["json"],
+                key="upload_quiz_json",
+            )
+            if uploaded_json is not None:
+                if st.button("טען קובץ JSON 📥", width="stretch", key="btn_import_json"):
+                    ok, msg, imported = store.import_quiz_json(uploaded_json.getvalue())
+                    if ok and imported:
+                        st.success(msg)
+                        start_editing_quiz(imported)
+                        st.rerun()
+                    else:
+                        st.error(msg)
 
     if st.session_state["editing_quiz"] is None and quizzes:
         start_editing_quiz(quizzes[0])
@@ -253,53 +310,57 @@ def render_quiz_editor() -> None:
     if eq is None:
         return
 
-    st.divider()
-    render_html(f"""
-    <div class="glass-card-compact">
-        <h3 style="margin:0;">📝 עריכת שאלון: {esc(eq['title'])}</h3>
-    </div>
-    """)
+    with st.container(border=True):
+        render_html(f"""
+        <div class="card-kicker" style="margin-bottom:10px;">
+            <span class="icon-orb icon-orb-indigo">📝</span>
+            <div>
+                <h3 style="margin:0; font-weight:900;">עריכת שאלון: {esc(eq['title'])}</h3>
+                <p style="margin:2px 0 0 0; color:#94a3b8; font-size:0.9rem;">{len(eq['questions'])} שאלות • מזהה: {esc(eq['id'])}</p>
+            </div>
+        </div>
+        """)
 
-    c1, c2 = st.columns([2, 1], gap="medium")
-    with c1:
-        eq["title"] = st.text_input("שם השאלון", value=eq["title"], key="eq_title")
-        eq["description"] = st.text_input("תיאור קצר", value=eq.get("description", ""), key="eq_desc")
-    with c2:
-        eq["global_time"] = int(
-            st.number_input(
-                "זמן ברירת מחדל גלובלי לשאלה (שניות)",
-                min_value=5,
-                max_value=180,
-                value=int(eq.get("global_time", 20)),
-                step=5,
-                key="eq_global_time",
+        c1, c2 = st.columns([2, 1], gap="medium")
+        with c1:
+            eq["title"] = st.text_input("שם השאלון", value=eq["title"], key="eq_title")
+            eq["description"] = st.text_input("תיאור קצר", value=eq.get("description", ""), key="eq_desc")
+        with c2:
+            eq["global_time"] = int(
+                st.number_input(
+                    "זמן ברירת מחדל גלובלי לשאלה (שניות)",
+                    min_value=5,
+                    max_value=180,
+                    value=int(eq.get("global_time", 20)),
+                    step=5,
+                    key="eq_global_time",
+                )
             )
-        )
 
-    save_col1, save_col2, save_col3 = st.columns([1.2, 1.4, 1], gap="medium")
-    with save_col1:
-        if st.button("💾 שמור שאלון במערכת", type="primary", width="stretch", key="btn_save_quiz"):
-            if not eq["title"].strip():
-                st.error("יש להזין שם לשאלון.")
-            else:
-                saved = store.save_quiz(eq)
-                st.session_state["editing_quiz"] = saved
-                st.success("השאלון נשמר בהצלחה!")
-    with save_col2:
-        json_bytes = json.dumps(eq, ensure_ascii=False, indent=2).encode("utf-8")
-        st.download_button(
-            "⬇️ הורד שאלון כקובץ JSON (לגיבוי/GitHub)",
-            data=json_bytes,
-            file_name=f"{eq['id']}.json",
-            mime="application/json",
-            width="stretch",
-            key="btn_download_quiz",
-        )
-    with save_col3:
-        if len(quizzes) > 1 and st.button("🗑️ מחק שאלון", width="stretch", key="btn_delete_quiz"):
-            store.delete_quiz(eq["id"])
-            st.session_state["editing_quiz"] = None
-            st.rerun()
+        save_col1, save_col2, save_col3 = st.columns([1.2, 1.4, 1], gap="medium")
+        with save_col1:
+            if st.button("💾 שמור שאלון במערכת", type="primary", width="stretch", key="btn_save_quiz"):
+                if not eq["title"].strip():
+                    st.error("יש להזין שם לשאלון.")
+                else:
+                    saved = store.save_quiz(eq)
+                    st.session_state["editing_quiz"] = saved
+                    st.success("השאלון נשמר בהצלחה!")
+        with save_col2:
+            json_bytes = json.dumps(eq, ensure_ascii=False, indent=2).encode("utf-8")
+            st.download_button(
+                "⬇️ הורד שאלון כקובץ JSON",
+                data=json_bytes,
+                file_name=f"{eq['id']}.json",
+                mime="application/json",
+                width="stretch",
+                key="btn_download_quiz",
+            )
+        with save_col3:
+            if len(quizzes) > 1 and st.button("🗑️ מחק שאלון", width="stretch", key="btn_delete_quiz"):
+                store.delete_quiz(eq["id"])
+                st.session_state["editing_quiz"] = None
+                st.rerun()
 
     st.markdown("### 📋 השאלות בשאלון")
     if not eq["questions"]:
@@ -338,211 +399,225 @@ def render_quiz_editor() -> None:
                         store.save_quiz(eq)
                         st.rerun()
 
-    st.divider()
     edit_idx = st.session_state["edit_q_index"]
     rc = st.session_state["q_reset_counter"]
     editing_q = eq["questions"][edit_idx] if (edit_idx is not None and edit_idx < len(eq["questions"])) else None
 
-    heading = f"✏️ עריכת שאלה {edit_idx + 1}" if editing_q else "➕ הוספת שאלה חדשה"
-    render_html(f"""
-    <div class="glass-card-compact">
-        <h3 style="margin:0;">{heading}</h3>
-    </div>
-    """)
+    heading = f"עריכת שאלה {edit_idx + 1}" if editing_q else "הוספת שאלה חדשה"
+    icon = "✏️" if editing_q else "➕"
 
-    default_type = editing_q["type"] if editing_q else "multiple_choice"
-    q_type = st.radio(
-        "בחר סוג שאלה",
-        options=list(QUESTION_TYPES.keys()),
-        index=list(QUESTION_TYPES.keys()).index(default_type),
-        format_func=lambda k: QUESTION_TYPES[k],
-        horizontal=True,
-        key=f"q_type_{rc}",
-    )
+    with st.container(border=True):
+        render_html(f"""
+        <div class="card-kicker" style="margin-bottom:10px;">
+            <span class="icon-orb icon-orb-emerald">{icon}</span>
+            <div>
+                <h3 style="margin:0; font-weight:900;">{heading}</h3>
+                <p style="margin:2px 0 0 0; color:#94a3b8; font-size:0.9rem;">הגדר סוג שאלה, ניסוח, תמונה אופציונלית ואפשרויות תשובה</p>
+            </div>
+        </div>
+        """)
 
-    q_text = st.text_area(
-        "נוסח השאלה",
-        value=editing_q["text"] if editing_q else "",
-        placeholder="כתוב כאן את השאלה שתוצג על המסך הראשי ובטלפונים...",
-        key=f"q_text_{rc}",
-    )
-
-    t_col1, t_col2 = st.columns([1, 1], gap="medium")
-    with t_col1:
-        use_custom_time = st.checkbox(
-            "הגדר זמן מותאם אישית לשאלה זו (במקום הזמן הגלובלי)",
-            value=(editing_q is not None and editing_q.get("time_limit") is not None),
-            key=f"q_custom_time_chk_{rc}",
+        default_type = editing_q["type"] if editing_q else "multiple_choice"
+        q_type = st.radio(
+            "בחר סוג שאלה",
+            options=list(QUESTION_TYPES.keys()),
+            index=list(QUESTION_TYPES.keys()).index(default_type),
+            format_func=lambda k: QUESTION_TYPES[k],
+            horizontal=True,
+            key=f"q_type_{rc}",
         )
-        custom_time_val = None
-        if use_custom_time:
-            custom_time_val = int(
-                st.number_input(
-                    "זמן לשאלה זו (בשניות)",
-                    min_value=5,
-                    max_value=180,
-                    value=int(editing_q["time_limit"]) if (editing_q and editing_q.get("time_limit")) else eq["global_time"],
-                    step=5,
-                    key=f"q_custom_time_val_{rc}",
+
+        q_text = st.text_area(
+            "נוסח השאלה",
+            value=editing_q["text"] if editing_q else "",
+            placeholder="כתוב כאן את השאלה שתוצג על המסך הראשי ובטלפונים...",
+            key=f"q_text_{rc}",
+        )
+
+        t_col1, t_col2 = st.columns([1, 1], gap="medium")
+        with t_col1:
+            use_custom_time = st.checkbox(
+                "הגדר זמן מותאם אישית לשאלה זו (במקום הזמן הגלובלי)",
+                value=(editing_q is not None and editing_q.get("time_limit") is not None),
+                key=f"q_custom_time_chk_{rc}",
+            )
+            custom_time_val = None
+            if use_custom_time:
+                custom_time_val = int(
+                    st.number_input(
+                        "זמן לשאלה זו (בשניות)",
+                        min_value=5,
+                        max_value=180,
+                        value=int(editing_q["time_limit"]) if (editing_q and editing_q.get("time_limit")) else eq["global_time"],
+                        step=5,
+                        key=f"q_custom_time_val_{rc}",
+                    )
+                )
+
+        with t_col2:
+            img_source = st.radio(
+                "תמונה לשאלה (אופציונלי)",
+                options=["ללא תמונה", "העלאת תמונה מהמחשב", "קישור לתמונה (URL)"],
+                horizontal=True,
+                key=f"q_img_src_{rc}",
+            )
+            existing_img = editing_q.get("image_data") if editing_q else None
+            final_img_data = existing_img
+            if img_source == "ללא תמונה":
+                if editing_q and existing_img:
+                    keep_img = st.checkbox("שמור על התמונה הקיימת בשאלה", value=True, key=f"keep_img_{rc}")
+                    final_img_data = existing_img if keep_img else None
+                else:
+                    final_img_data = None
+            elif img_source == "העלאת תמונה מהמחשב":
+                up_img = st.file_uploader("בחר תמונה", type=["png", "jpg", "jpeg", "webp"], key=f"q_img_up_{rc}")
+                if up_img:
+                    final_img_data = uploaded_image_to_data_uri(up_img)
+            else:
+                url_val = st.text_input(
+                    "כתובת URL של התמונה",
+                    value=existing_img if (existing_img and str(existing_img).startswith("http")) else "",
+                    key=f"q_img_url_{rc}",
+                )
+                final_img_data = url_val.strip() or None
+
+        st.markdown("#### אפשרויות תשובה וסימון התשובה הנכונה")
+        options_list: list[str] = []
+        correct_indices: list[int] = []
+
+        if q_type == "true_false":
+            options_list = ["נכון", "לא נכון"]
+            default_tf = editing_q["correct_indices"][0] if (editing_q and editing_q["type"] == "true_false" and editing_q["correct_indices"]) else 0
+            tf_choice = st.radio(
+                "מהי התשובה הנכונה?",
+                options=[0, 1],
+                index=default_tf if default_tf in (0, 1) else 0,
+                format_func=lambda i: options_list[i],
+                horizontal=True,
+                key=f"q_tf_corr_{rc}",
+            )
+            correct_indices = [tf_choice]
+        else:
+            default_count = len(editing_q["options"]) if (editing_q and editing_q["type"] != "true_false") else 4
+            num_opts = int(
+                st.slider(
+                    "מספר אפשרויות תשובה",
+                    min_value=2,
+                    max_value=4,
+                    value=max(2, min(4, default_count)),
+                    key=f"q_num_opts_{rc}",
                 )
             )
-
-    with t_col2:
-        img_source = st.radio(
-            "תמונה לשאלה (אופציונלי)",
-            options=["ללא תמונה", "העלאת תמונה מהמחשב", "קישור לתמונה (URL)"],
-            horizontal=True,
-            key=f"q_img_src_{rc}",
-        )
-        existing_img = editing_q.get("image_data") if editing_q else None
-        final_img_data = existing_img
-        if img_source == "ללא תמונה":
-            if editing_q and existing_img:
-                keep_img = st.checkbox("שמור על התמונה הקיימת בשאלה", value=True, key=f"keep_img_{rc}")
-                final_img_data = existing_img if keep_img else None
-            else:
-                final_img_data = None
-        elif img_source == "העלאת תמונה מהמחשב":
-            up_img = st.file_uploader("בחר תמונה", type=["png", "jpg", "jpeg", "webp"], key=f"q_img_up_{rc}")
-            if up_img:
-                final_img_data = uploaded_image_to_data_uri(up_img)
-        else:
-            url_val = st.text_input(
-                "כתובת URL של התמונה",
-                value=existing_img if (existing_img and str(existing_img).startswith("http")) else "",
-                key=f"q_img_url_{rc}",
-            )
-            final_img_data = url_val.strip() or None
-
-    st.markdown("#### אפשרויות תשובה וסימון התשובה הנכונה")
-    options_list: list[str] = []
-    correct_indices: list[int] = []
-
-    if q_type == "true_false":
-        options_list = ["נכון", "לא נכון"]
-        default_tf = editing_q["correct_indices"][0] if (editing_q and editing_q["type"] == "true_false" and editing_q["correct_indices"]) else 0
-        tf_choice = st.radio(
-            "מהי התשובה הנכונה?",
-            options=[0, 1],
-            index=default_tf if default_tf in (0, 1) else 0,
-            format_func=lambda i: options_list[i],
-            horizontal=True,
-            key=f"q_tf_corr_{rc}",
-        )
-        correct_indices = [tf_choice]
-    else:
-        default_count = len(editing_q["options"]) if (editing_q and editing_q["type"] != "true_false") else 4
-        num_opts = int(
-            st.slider(
-                "מספר אפשרויות תשובה",
-                min_value=2,
-                max_value=4,
-                value=max(2, min(4, default_count)),
-                key=f"q_num_opts_{rc}",
-            )
-        )
-        for i in range(num_opts):
-            default_opt_text = (
-                editing_q["options"][i]
-                if (editing_q and i < len(editing_q["options"]))
-                else ""
-            )
-            opt_txt = st.text_input(
-                f"תשובה {HEBREW_LETTERS[i]}",
-                value=default_opt_text,
-                key=f"q_opt_txt_{i}_{rc}",
-            )
-            options_list.append(opt_txt.strip())
-
-        if q_type == "multiple_choice":
-            default_single = (
-                editing_q["correct_indices"][0]
-                if (editing_q and editing_q["correct_indices"] and editing_q["correct_indices"][0] < num_opts)
-                else 0
-            )
-            single_corr = st.radio(
-                "סמן את התשובה הנכונה",
-                options=list(range(num_opts)),
-                index=default_single,
-                format_func=lambda i: f"{HEBREW_LETTERS[i]}. {options_list[i] or '(ריק)'}",
-                horizontal=True,
-                key=f"q_single_corr_{rc}",
-            )
-            correct_indices = [single_corr]
-        else:
-            st.write("סמן את כל התשובות הנכונות:")
-            chk_cols = st.columns(num_opts)
             for i in range(num_opts):
-                with chk_cols[i]:
-                    is_def = bool(editing_q and i in editing_q["correct_indices"])
-                    if st.checkbox(f"{HEBREW_LETTERS[i]}. {options_list[i] or 'נכונה'}", value=is_def, key=f"q_multi_corr_{i}_{rc}"):
-                        correct_indices.append(i)
+                default_opt_text = (
+                    editing_q["options"][i]
+                    if (editing_q and i < len(editing_q["options"]))
+                    else ""
+                )
+                opt_txt = st.text_input(
+                    f"תשובה {HEBREW_LETTERS[i]}",
+                    value=default_opt_text,
+                    key=f"q_opt_txt_{i}_{rc}",
+                )
+                options_list.append(opt_txt.strip())
 
-    act_col1, act_col2 = st.columns([1.5, 1])
-    with act_col1:
-        btn_label = "💾 עדכן שאלה זו" if editing_q else "➕ הוסף שאלה לשאלון"
-        if st.button(btn_label, type="primary", width="stretch", key="btn_commit_question"):
-            if not q_text.strip():
-                st.error("יש להזין נוסח לשאלה.")
-            elif any(not o for o in options_list):
-                st.error("יש למלא את כל אפשרויות התשובה.")
-            elif not correct_indices:
-                st.error("יש לסמן לפחות תשובה נכונה אחת.")
+            if q_type == "multiple_choice":
+                default_single = (
+                    editing_q["correct_indices"][0]
+                    if (editing_q and editing_q["correct_indices"] and editing_q["correct_indices"][0] < num_opts)
+                    else 0
+                )
+                single_corr = st.radio(
+                    "סמן את התשובה הנכונה",
+                    options=list(range(num_opts)),
+                    index=default_single,
+                    format_func=lambda i: f"{HEBREW_LETTERS[i]}. {options_list[i] or '(ריק)'}",
+                    horizontal=True,
+                    key=f"q_single_corr_{rc}",
+                )
+                correct_indices = [single_corr]
             else:
-                new_q = {
-                    "id": editing_q["id"] if editing_q else f"q-{uuid.uuid4().hex[:6]}",
-                    "type": q_type,
-                    "text": q_text.strip(),
-                    "options": options_list,
-                    "correct_indices": sorted(correct_indices),
-                    "time_limit": custom_time_val,
-                    "image_data": final_img_data,
-                }
-                if editing_q and edit_idx is not None:
-                    eq["questions"][edit_idx] = new_q
-                    st.session_state["edit_q_index"] = None
-                    st.success("השאלה עודכנה ונשמרה!")
+                st.write("סמן את כל התשובות הנכונות:")
+                chk_cols = st.columns(num_opts)
+                for i in range(num_opts):
+                    with chk_cols[i]:
+                        is_def = bool(editing_q and i in editing_q["correct_indices"])
+                        if st.checkbox(f"{HEBREW_LETTERS[i]}. {options_list[i] or 'נכונה'}", value=is_def, key=f"q_multi_corr_{i}_{rc}"):
+                            correct_indices.append(i)
+
+        act_col1, act_col2 = st.columns([1.5, 1])
+        with act_col1:
+            btn_label = "💾 עדכן שאלה זו" if editing_q else "➕ הוסף שאלה לשאלון"
+            if st.button(btn_label, type="primary", width="stretch", key="btn_commit_question"):
+                if not q_text.strip():
+                    st.error("יש להזין נוסח לשאלה.")
+                elif any(not o for o in options_list):
+                    st.error("יש למלא את כל אפשרויות התשובה.")
+                elif not correct_indices:
+                    st.error("יש לסמן לפחות תשובה נכונה אחת.")
                 else:
-                    eq["questions"].append(new_q)
-                    st.success("השאלה נוספה לשאלון!")
-                store.save_quiz(eq)
+                    new_q = {
+                        "id": editing_q["id"] if editing_q else f"q-{uuid.uuid4().hex[:6]}",
+                        "type": q_type,
+                        "text": q_text.strip(),
+                        "options": options_list,
+                        "correct_indices": sorted(correct_indices),
+                        "time_limit": custom_time_val,
+                        "image_data": final_img_data,
+                    }
+                    if editing_q and edit_idx is not None:
+                        eq["questions"][edit_idx] = new_q
+                        st.session_state["edit_q_index"] = None
+                        st.success("השאלה עודכנה ונשמרה!")
+                    else:
+                        eq["questions"].append(new_q)
+                        st.success("השאלה נוספה לשאלון!")
+                    store.save_quiz(eq)
+                    st.session_state["q_reset_counter"] += 1
+                    st.rerun()
+
+        with act_col2:
+            if editing_q and st.button("ביטול עריכת שאלה", width="stretch", key="btn_cancel_q_edit"):
+                st.session_state["edit_q_index"] = None
                 st.session_state["q_reset_counter"] += 1
                 st.rerun()
-
-    with act_col2:
-        if editing_q and st.button("ביטול עריכת שאלה", width="stretch", key="btn_cancel_q_edit"):
-            st.session_state["edit_q_index"] = None
-            st.session_state["q_reset_counter"] += 1
-            st.rerun()
 
 
 # ==========================================
 # מסך מנהל: לוח בקרה ומסך המקרן החי
 # ==========================================
 def render_admin_dashboard() -> None:
-    top_c1, top_c2 = st.columns([4, 1])
+    top_c1, top_c2 = st.columns([4, 1], vertical_alignment="center")
     with top_c1:
         render_html("""
-        <div style="padding: 4px 0;">
-            <span class="badge-pill">🎛️ מצב מנהל</span>
-            <span style="font-size:1.4rem; font-weight:900;">ניהול משחקים ושאלונים</span>
+        <div class="hud-bar" style="margin-bottom:0;">
+            <div style="display:flex; align-items:center; gap:12px;">
+                <span class="icon-orb icon-orb-pink" style="width:40px; height:40px; font-size:1.15rem;">🎛️</span>
+                <div>
+                    <div style="font-size:1.28rem; font-weight:900; line-height:1.15;">מרכז שליטה — QuizGlass</div>
+                    <div style="font-size:0.86rem; color:#94a3b8;">הפעלת חדרים חיים וניהול שאלוני הקורס</div>
+                </div>
+            </div>
+            <span class="badge-pill badge-emerald">מצב מנחה פעיל</span>
         </div>
         """)
     with top_c2:
-        if st.button("יציאה למסך הבית", width="stretch", key="admin_logout"):
+        if st.button("יציאה לבית 🚪", width="stretch", key="admin_logout"):
             st.session_state["role"] = None
             st.session_state["host_room_code"] = None
             st.rerun()
 
+    st.write("")
     tab_play, tab_edit = st.tabs(["🚀 הפעלת משחק (מקרן)", "✏️ עורך השאלונים"])
 
     with tab_play:
-        st.session_state["app_url_input"] = st.text_input(
-            "כתובת האפליקציה שלך ב-Streamlit (אופציונלי — להפקת ברקוד QR לסריקה אוטומטית מהנייד)",
-            value=st.session_state["app_url_input"],
-            placeholder="לדוגמה: https://my-course-quiz.streamlit.app",
-            key="host_app_url_box",
-        )
+        with st.container(border=True):
+            st.session_state["app_url_input"] = st.text_input(
+                "כתובת האפליקציה שלך ב-Streamlit (אופציונלי — להפקת ברקוד QR לסריקה אוטומטית מהנייד)",
+                value=st.session_state["app_url_input"],
+                placeholder="לדוגמה: https://my-course-quiz.streamlit.app",
+                key="host_app_url_box",
+            )
 
         quizzes = store.list_quizzes()
         if not quizzes:
@@ -550,38 +625,37 @@ def render_admin_dashboard() -> None:
         else:
             for q in quizzes:
                 q_count = len(q["questions"])
-                render_html(f"""
-                <div class="glass-card-compact">
-                    <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:10px;">
+                with st.container(border=True):
+                    render_html(f"""
+                    <div style="display:flex; justify-content:space-between; align-items:flex-start; flex-wrap:wrap; gap:12px; margin-bottom:14px;">
                         <div>
-                            <div style="font-size:1.25rem; font-weight:800;">{esc(q['title'])}</div>
-                            <div style="color:#cbd5e1; font-size:0.95rem;">{esc(q.get('description', ''))}</div>
+                            <div style="font-size:1.32rem; font-weight:900; color:#ffffff;">{esc(q['title'])}</div>
+                            <div style="color:#94a3b8; font-size:0.96rem; margin-top:4px;">{esc(q.get('description', '')) or 'ללא תיאור'}</div>
                         </div>
-                        <div>
+                        <div style="display:flex; gap:6px; flex-wrap:wrap;">
                             <span class="badge-pill">❓ {q_count} שאלות</span>
-                            <span class="badge-pill">⏱️ {int(q.get('global_time', 20))} שנ' ברירת מחדל</span>
+                            <span class="badge-pill badge-cyan">⏱️ {int(q.get('global_time', 20))} שנ'</span>
                         </div>
                     </div>
-                </div>
-                """)
-                c_btn1, c_btn2 = st.columns([2, 1])
-                with c_btn1:
-                    if st.button(
-                        f"🎮 פתח חדר משחק עבור '{q['title']}'",
-                        type="primary",
-                        disabled=(q_count == 0),
-                        width="stretch",
-                        key=f"launch_{q['id']}",
-                    ):
-                        code = store.create_room(q["id"])
-                        if code:
-                            st.session_state["host_room_code"] = code
-                            st.session_state.pop(f"host_balloons_{code}", None)
-                            st.rerun()
-                with c_btn2:
-                    if st.button("✏️ ערוך שאלון זה", width="stretch", key=f"go_edit_{q['id']}"):
-                        start_editing_quiz(q)
-                        st.info("השאלון נטען ללשונית 'עורך השאלונים' למעלה.")
+                    """)
+                    c_btn1, c_btn2 = st.columns([2, 1], gap="medium")
+                    with c_btn1:
+                        if st.button(
+                            f"🎮 פתח חדר משחק — {q['title']}",
+                            type="primary",
+                            disabled=(q_count == 0),
+                            width="stretch",
+                            key=f"launch_{q['id']}",
+                        ):
+                            code = store.create_room(q["id"])
+                            if code:
+                                st.session_state["host_room_code"] = code
+                                st.session_state.pop(f"host_balloons_{code}", None)
+                                st.rerun()
+                    with c_btn2:
+                        if st.button("✏️ ערוך שאלון", width="stretch", key=f"go_edit_{q['id']}"):
+                            start_editing_quiz(q)
+                            st.info("השאלון נטען ללשונית 'עורך השאלונים' למעלה.")
 
     with tab_edit:
         render_quiz_editor()
@@ -601,58 +675,76 @@ def render_host_live_screen(code: str) -> None:
     players = list(room["players"].values())
     state = room["state"]
 
-    h1, h2, h3 = st.columns([2.5, 1.5, 1])
+    h1, h2 = st.columns([4.5, 1], vertical_alignment="center")
     with h1:
         render_html(f"""
-        <div style="display:flex; align-items:center; gap:10px; flex-wrap:wrap;">
-            <span class="badge-pill">🖥️ מסך מנחה</span>
-            <span style="font-size:1.3rem; font-weight:900;">{esc(quiz['title'])}</span>
+        <div class="hud-bar" style="margin-bottom:0;">
+            <div style="display:flex; align-items:center; gap:10px; flex-wrap:wrap;">
+                <span class="badge-pill badge-cyan"><span class="live-dot"></span> מסך מנחה חי</span>
+                <span style="font-size:1.25rem; font-weight:900;">{esc(quiz['title'])}</span>
+            </div>
+            <div style="display:flex; align-items:center; gap:10px; flex-wrap:wrap;">
+                <span class="hud-metric-pill">🔑 קוד: <span style="color:#67e8f9; letter-spacing:0.08em;">{esc(code)}</span></span>
+                <span class="hud-metric-pill">👥 {len(players)} שחקנים</span>
+            </div>
         </div>
         """)
     with h2:
-        render_html(f"""
-        <div style="text-align:left; font-weight:800; font-size:1.05rem;">
-            קוד חדר: <span style="color:#67e8f9; font-size:1.25rem;">{esc(code)}</span> &nbsp;|&nbsp; 👥 {len(players)} שחקנים
-        </div>
-        """)
-    with h3:
         if st.button("סגור חדר ✖️", width="stretch", key="host_close_room"):
             store.close_room(code)
             st.session_state["host_room_code"] = None
             st.rerun()
 
+    st.write("")
+
     if state == "LOBBY":
         app_url = st.session_state.get("app_url_input", "").strip().rstrip("/")
+        digits_html = "".join(f'<span class="room-digit-tile">{esc(ch)}</span>' for ch in str(code))
+
         if app_url:
-            c_code, c_qr = st.columns([1.6, 1], gap="large")
+            c_code, c_qr = st.columns([1.65, 1], gap="large", vertical_alignment="center")
         else:
             c_code = st.container()
             c_qr = None
 
         with c_code:
             render_html(f"""
-            <div class="room-code-box">
-                <div style="font-size:1.2rem; font-weight:700; color:#e0e7ff; margin-bottom:6px;">
+            <div class="room-stage-box">
+                <div class="badge-pill badge-cyan"><span class="live-dot"></span> הלובי פתוח להצטרפות</div>
+                <div style="font-size:1.18rem; font-weight:700; color:#e0e7ff; margin-top:10px;">
                     היכנסו בדפדפן בנייד והזינו את קוד החדר:
                 </div>
-                <div class="room-code-digits">{esc(code)}</div>
+                <div class="room-digits-row">{digits_html}</div>
             </div>
             """)
 
         if c_qr is not None:
             with c_qr:
                 join_link = f"{app_url}/?room={code}"
-                qr_png = make_qr_bytes(join_link)
-                render_html('<div class="glass-card-compact" style="text-align:center;"><b>סרקו להצטרפות מהירה:</b></div>')
-                st.image(qr_png, width=200)
+                qr_uri = make_qr_data_uri(join_link)
+                render_html(f"""
+                <div class="qr-frame">
+                    <div style="font-weight:800; font-size:1rem; margin-bottom:10px; color:#e2e8f0;">
+                        📷 סרקו להצטרפות מיידית
+                    </div>
+                    <img src="{qr_uri}" alt="QR Code" />
+                    <div style="color:#94a3b8; font-size:0.82rem; margin-top:8px;">קוד החדר יוזן אוטומטית</div>
+                </div>
+                """)
 
-        chips_html = "".join(f'<span class="player-chip">👤 {esc(p["name"])}</span>' for p in players)
+        chips_html = "".join(
+            f'<span class="player-chip">{player_avatar_html(p["name"], 30)}<span>{esc(p["name"])}</span></span>'
+            for p in players
+        )
         if not chips_html:
-            chips_html = '<p style="color:#94a3b8; font-size:1.05rem;">ממתין לשחקנים שיצטרפו לחדר...</p>'
+            chips_html = '<p style="color:#94a3b8; font-size:1.05rem; margin:8px 0 0 0;">ממתין לשחקנים הראשונים שיצטרפו ללובי...</p>'
 
         render_html(f"""
-        <div class="glass-card">
-            <h3 style="margin:0 0 8px 0;">👥 משתתפים בלובי ({len(players)})</h3>
+        <div class="glass-card" style="margin-top:16px;">
+            <div style="display:flex; justify-content:space-between; align-items:center;">
+                <h3 style="margin:0; font-weight:900;">👥 משתתפים בחדר</h3>
+                <span class="badge-pill badge-emerald">{len(players)} מחוברים</span>
+            </div>
             <div class="players-grid">{chips_html}</div>
         </div>
         """)
@@ -681,22 +773,17 @@ def render_host_live_screen(code: str) -> None:
         answered_count = sum(1 for p in players if q_idx in p["answers"])
         type_badge = QUESTION_TYPES.get(q["type"], "")
 
-        render_html(f"""
-        <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px;">
-            <div>
-                <span class="badge-pill">שאלה {q_idx + 1} מתוך {len(questions)}</span>
-                <span class="badge-pill">{esc(type_badge)}</span>
-            </div>
-            <div style="font-weight:800; font-size:1.15rem; color:#a5f3fc;">
-                📩 ענו עד כה: {answered_count} / {len(players)}
-            </div>
-        </div>
-        """)
-
-        render_timer_bar(remaining, duration)
+        render_timer_hud(
+            remaining=remaining,
+            duration=duration,
+            q_idx=q_idx,
+            total_q=len(questions),
+            q_type_label=type_badge,
+            answered_badge=f"📩 ענו: {answered_count} / {len(players)}",
+        )
 
         render_html(f"""
-        <div class="question-banner">
+        <div class="question-stage">
             <p class="question-text-lg">{esc(q['text'])}</p>
         </div>
         """)
@@ -728,17 +815,15 @@ def render_host_live_screen(code: str) -> None:
         stats = compute_question_results(room, q_idx)
         correct_set = set(stats["correct_indices"])
 
-        correct_texts = " , ".join(
+        correct_texts = "  •  ".join(
             f"{HEBREW_LETTERS[i]}. {q['options'][i]}" for i in stats["correct_indices"] if i < len(q["options"])
         )
 
         render_html(f"""
-        <div class="glass-card" style="border-color: rgba(52, 211, 153, 0.55);">
-            <div class="badge-pill" style="background:rgba(16,185,129,0.25); border-color:rgba(52,211,153,0.5);">
-                ✅ התשובה הנכונה לשאלה {q_idx + 1}
-            </div>
-            <div style="font-size:1.25rem; font-weight:700; color:#cbd5e1; margin-top:8px;">{esc(q['text'])}</div>
-            <div style="font-size:1.55rem; font-weight:900; color:#6ee7b7; margin-top:8px;">{esc(correct_texts)}</div>
+        <div class="answer-spotlight">
+            <span class="badge-pill badge-emerald">✅ התשובה הנכונה — שאלה {q_idx + 1}</span>
+            <div style="font-size:1.18rem; font-weight:600; color:#cbd5e1; margin-top:10px;">{esc(q['text'])}</div>
+            <div style="font-size:1.65rem; font-weight:900; color:#6ee7b7; margin-top:8px;">{esc(correct_texts)}</div>
         </div>
         """)
 
@@ -752,11 +837,12 @@ def render_host_live_screen(code: str) -> None:
                 is_corr = i in correct_set
                 bar_cls = "dist-bar-correct" if is_corr else "dist-bar-normal"
                 icon = "✅ " if is_corr else ""
+                val_color = "#6ee7b7" if is_corr else "#cbd5e1"
                 dist_rows_html += f"""
                 <div class="dist-row">
                     <div class="dist-label-line">
                         <span>{icon}{HEBREW_LETTERS[i]}. {esc(opt_text)}</span>
-                        <span>{cnt} ({pct}%)</span>
+                        <span style="color:{val_color}; font-variant-numeric:tabular-nums;">{cnt} ({pct}%)</span>
                     </div>
                     <div class="dist-track">
                         <div class="{bar_cls}" style="width:{pct}%;"></div>
@@ -765,7 +851,7 @@ def render_host_live_screen(code: str) -> None:
                 """
             render_html(f"""
             <div class="glass-card">
-                <h3 style="margin:0 0 14px 0;">📊 התפלגות המענה ({stats['total_respondents']} ענו)</h3>
+                <h3 style="margin:0 0 16px 0; font-weight:900;">📊 התפלגות המענה ({stats['total_respondents']} ענו)</h3>
                 {dist_rows_html}
             </div>
             """)
@@ -773,20 +859,27 @@ def render_host_live_screen(code: str) -> None:
         with col_fast:
             fast_list = stats["fastest_top5"]
             if not fast_list:
-                fast_html = '<p style="color:#94a3b8;">אף משתתף לא ענה נכונה על שאלה זו הפעם.</p>'
+                fast_html = '<p style="color:#94a3b8; margin:0;">אף משתתף לא ענה נכונה על שאלה זו הפעם.</p>'
             else:
                 fast_html = ""
                 medals = ["🥇", "🥈", "🥉", "4️⃣", "5️⃣"]
                 for r_idx, item in enumerate(fast_list):
                     fast_html += f"""
                     <div class="fast-row">
-                        <span style="font-weight:800; font-size:1.08rem;">{medals[r_idx]} {esc(item['name'])}</span>
-                        <span style="color:#6ee7b7; font-weight:700;">{item['time_taken']:.2f} שנ' &nbsp;|&nbsp; +{item['points']} נק'</span>
+                        <div class="fast-left">
+                            <span style="font-size:1.2rem;">{medals[r_idx]}</span>
+                            {player_avatar_html(item['name'], 32)}
+                            <span style="font-weight:800; font-size:1.04rem;">{esc(item['name'])}</span>
+                        </div>
+                        <div class="fast-right">
+                            <span class="badge-pill badge-cyan" style="margin:0;">{item['time_taken']:.2f} שנ'</span>
+                            <span style="color:#6ee7b7; font-weight:900;">+{item['points']}</span>
+                        </div>
                     </div>
                     """
             render_html(f"""
             <div class="glass-card">
-                <h3 style="margin:0 0 14px 0;">⚡ 5 העונים נכונה המהירים ביותר</h3>
+                <h3 style="margin:0 0 16px 0; font-weight:900;">⚡ 5 העונים נכונה המהירים ביותר</h3>
                 {fast_html}
             </div>
             """)
@@ -806,14 +899,14 @@ def render_host_live_screen(code: str) -> None:
             st.session_state[f"host_balloons_{code}"] = True
 
         render_html("""
-        <div class="glass-card" style="text-align:center;">
-            <div class="badge-pill">🏆 סיכום המשחק</div>
-            <h1 class="hero-title">פודיום המנצחים!</h1>
+        <div class="glass-hero" style="padding:28px 24px; margin-bottom:18px;">
+            <div class="badge-pill badge-amber">🏆 סיכום המשחק</div>
+            <h1 class="hero-title" style="margin-top:8px;">פודיום המנצחים!</h1>
             <p class="hero-subtitle">כל הכבוד לכל המשתתפים בקורס 🎉</p>
         </div>
         """)
 
-        def podium_card_html(rank_idx: int, css_cls: str, medal: str, label: str) -> str:
+        def podium_card_html(rank_idx: int, css_cls: str, medal: str, label: str, avatar_size: int) -> str:
             if rank_idx >= len(leaderboard):
                 return ""
             p = leaderboard[rank_idx]
@@ -821,7 +914,8 @@ def render_host_live_screen(code: str) -> None:
             <div class="podium-col">
                 <div class="podium-card {css_cls}">
                     <div class="podium-medal">{medal}</div>
-                    <div style="font-size:0.95rem; font-weight:700; color:#e2e8f0; margin-bottom:4px;">{label}</div>
+                    {player_avatar_html(p['name'], avatar_size)}
+                    <div style="font-size:0.9rem; font-weight:700; color:#cbd5e1; margin-top:10px;">{label}</div>
                     <div class="podium-name">{esc(p['name'])}</div>
                     <div class="podium-score">{p['score']:,} נקודות</div>
                 </div>
@@ -830,13 +924,13 @@ def render_host_live_screen(code: str) -> None:
 
         blocks = []
         if step >= 2:
-            blocks.append(podium_card_html(1, "podium-2", "🥈", "מקום שני"))
+            blocks.append(podium_card_html(1, "podium-2", "🥈", "מקום שני", 52))
         if step >= 3:
-            blocks.append(podium_card_html(0, "podium-1", "🥇", "מקום ראשון — האלוף!"))
+            blocks.append(podium_card_html(0, "podium-1", "🥇", "מקום ראשון — האלוף!", 64))
         if step >= 1:
-            blocks.append(podium_card_html(2, "podium-3", "🥉", "מקום שלישי"))
+            blocks.append(podium_card_html(2, "podium-3", "🥉", "מקום שלישי", 48))
 
-        render_html(f'<div class="podium-container">{"".join(blocks)}</div>')
+        render_html(f'<div class="podium-stage">{"".join(blocks)}</div>')
 
         if step < 3:
             if st.button("⏭️ חשוף את המקום הבא מיד", type="primary", width="stretch", key="host_podium_next"):
@@ -848,8 +942,12 @@ def render_host_live_screen(code: str) -> None:
                 for idx, p in enumerate(leaderboard):
                     rows_html += f"""
                     <div class="fast-row">
-                        <span style="font-weight:800;">#{idx + 1} &nbsp; {esc(p['name'])}</span>
-                        <span style="color:#fde68a; font-weight:800;">{p['score']:,} נק'</span>
+                        <div class="fast-left">
+                            <span style="font-weight:900; color:#94a3b8; min-width:28px;">#{idx + 1}</span>
+                            {player_avatar_html(p['name'], 30)}
+                            <span style="font-weight:800;">{esc(p['name'])}</span>
+                        </div>
+                        <span style="color:#fde68a; font-weight:900; font-variant-numeric:tabular-nums;">{p['score']:,} נק'</span>
                     </div>
                     """
                 render_html(rows_html)
@@ -863,9 +961,10 @@ def render_player_screen(code: str, player_id: str) -> None:
     room = store.get_room_snapshot(code)
     if not room or player_id not in room["players"]:
         render_html("""
-        <div class="glass-card" style="text-align:center;">
-            <h2>המשחק הסתיים או שהחדר נסגר</h2>
-            <p style="color:#cbd5e1;">אפשר לחזור למסך הבית ולהצטרף למשחק חדש.</p>
+        <div class="glass-hero">
+            <div style="font-size:2.8rem; margin-bottom:8px;">🏁</div>
+            <h2 style="margin:0 0 8px 0; font-weight:900;">המשחק הסתיים או שהחדר נסגר</h2>
+            <p style="color:#cbd5e1; margin:0;">אפשר לחזור למסך הבית ולהצטרף למשחק חדש.</p>
         </div>
         """)
         if st.button("חזרה למסך הבית 🏠", type="primary", width="stretch", key="player_lost_home"):
@@ -880,13 +979,16 @@ def render_player_screen(code: str, player_id: str) -> None:
     quiz = room["quiz"]
     state = room["state"]
 
-    # סרגל מידע קומפקטי לנייד
-    top1, top2 = st.columns([3, 1])
+    # סרגל מידע קומפקטי וחד לנייד
+    top1, top2 = st.columns([3.3, 1], vertical_alignment="center")
     with top1:
         render_html(f"""
-        <div class="glass-card-compact" style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px;">
-            <span style="font-weight:900; font-size:1.1rem;">👤 {esc(player['name'])}</span>
-            <span class="badge-pill" style="margin:0;">⭐ {player['score']:,} נק'</span>
+        <div class="hud-bar" style="margin-bottom:0; padding:10px 14px;">
+            <div style="display:flex; align-items:center; gap:10px;">
+                {player_avatar_html(player['name'], 34)}
+                <span style="font-weight:900; font-size:1.08rem;">{esc(player['name'])}</span>
+            </div>
+            <span class="badge-pill badge-amber" style="margin:0; font-variant-numeric:tabular-nums;">⭐ {player['score']:,} נק'</span>
         </div>
         """)
     with top2:
@@ -897,21 +999,25 @@ def render_player_screen(code: str, player_id: str) -> None:
             st.query_params.clear()
             st.rerun()
 
+    st.write("")
+
     # --- לובי שחקן ---
     if state == "LOBBY":
         render_html(f"""
-        <div class="glass-card" style="text-align:center; padding: 36px 20px;">
-            <div style="font-size:3rem; margin-bottom:10px;">⏳</div>
-            <h2 style="margin:0 0 10px 0; font-weight:900;">אתה בפנים, {esc(player['name'])}!</h2>
-            <p style="color:#cbd5e1; font-size:1.1rem; margin:0 0 14px 0;">
-                מחובר לחידון: <b>{esc(quiz['title'])}</b> (קוד חדר {esc(code)})
+        <div class="glass-hero" style="padding:36px 22px;">
+            <div style="margin-bottom:12px;">{player_avatar_html(player['name'], 64)}</div>
+            <div class="badge-pill badge-cyan"><span class="live-dot"></span> מחובר לחדר {esc(code)}</div>
+            <h2 style="margin:12px 0 8px 0; font-weight:900; font-size:1.75rem;">אתה בפנים, {esc(player['name'])}!</h2>
+            <p style="color:#cbd5e1; font-size:1.06rem; margin:0 0 16px 0;">
+                חידון: <b>{esc(quiz['title'])}</b>
             </p>
-            <div class="badge-pill">ממתין שהמנחה יתחיל את המשחק...</div>
-            <p style="color:#94a3b8; margin-top:16px;">כרגע בחדר: {len(room['players'])} משתתפים</p>
+            <div class="hud-metric-pill" style="display:inline-flex;">
+                ⏳ ממתין שהמנחה יתחיל • 👥 {len(room['players'])} משתתפים בחדר
+            </div>
         </div>
         """)
 
-    # --- שאלה פעילה בנייד (שאלה + תשובות על מסך הטלפון) ---
+    # --- שאלה פעילה בנייד ---
     elif state == "QUESTION":
         q_idx = room["current_q_idx"]
         questions = quiz["questions"]
@@ -920,17 +1026,17 @@ def render_player_screen(code: str, player_id: str) -> None:
         elapsed = time.time() - room["question_start_time"]
         remaining = max(0.0, duration - elapsed)
 
-        render_html(f"""
-        <div style="display:flex; justify-content:space-between; align-items:center;">
-            <span class="badge-pill">שאלה {q_idx + 1} מתוך {len(questions)}</span>
-            <span class="badge-pill">{esc(QUESTION_TYPES.get(q['type'], ''))}</span>
-        </div>
-        """)
-        render_timer_bar(remaining, duration)
+        render_timer_hud(
+            remaining=remaining,
+            duration=duration,
+            q_idx=q_idx,
+            total_q=len(questions),
+            q_type_label=QUESTION_TYPES.get(q["type"], ""),
+        )
 
         render_html(f"""
-        <div class="question-banner" style="padding:20px 18px; margin:10px 0 16px 0;">
-            <p class="question-text-lg" style="font-size:1.35rem;">{esc(q['text'])}</p>
+        <div class="question-stage" style="padding:20px 18px; margin:4px 0 16px 0;">
+            <p class="question-text-lg" style="font-size:1.32rem;">{esc(q['text'])}</p>
         </div>
         """)
 
@@ -939,23 +1045,25 @@ def render_player_screen(code: str, player_id: str) -> None:
 
         my_ans = player["answers"].get(q_idx)
         if my_ans is not None:
-            chosen_txt = " , ".join(
+            chosen_txt = "  •  ".join(
                 f"{HEBREW_LETTERS[i]}. {q['options'][i]}" for i in my_ans["selected"] if i < len(q["options"])
             )
             render_html(f"""
-            <div class="glass-card" style="text-align:center; border-color: rgba(103, 232, 249, 0.55);">
-                <div style="font-size:2.4rem; margin-bottom:6px;">⚡</div>
-                <h3 style="margin:0 0 8px 0;">התשובה שלך נקלטה!</h3>
-                <p style="color:#a5f3fc; font-weight:700; margin:0 0 8px 0;">בחרת: {esc(chosen_txt)}</p>
-                <p style="color:#cbd5e1; margin:0;">זמן מענה: {my_ans['time_taken']:.2f} שנ' • ממתין לסיום השאלה...</p>
+            <div class="feedback-locked">
+                <div style="font-size:2.5rem; margin-bottom:6px;">⚡</div>
+                <h3 style="margin:0 0 8px 0; font-weight:900;">התשובה שלך נעולה!</h3>
+                <p style="color:#a5f3fc; font-weight:700; font-size:1.08rem; margin:0 0 10px 0;">בחרת: {esc(chosen_txt)}</p>
+                <span class="badge-pill badge-cyan">⏱️ {my_ans['time_taken']:.2f} שנ'</span>
+                <span class="badge-pill">ממתין לסיום השאלה...</span>
             </div>
             """)
         else:
             opts = q["options"]
             if q["type"] in ("multiple_choice", "true_false"):
                 for idx, opt_text in enumerate(opts):
+                    shape = OPTION_SHAPES[idx % len(OPTION_SHAPES)]
                     if st.button(
-                        f"{HEBREW_LETTERS[idx]}.  {opt_text}",
+                        f"{shape}  {HEBREW_LETTERS[idx]}.   {opt_text}",
                         type="secondary",
                         width="stretch",
                         key=f"p_ans_{code}_{q_idx}_{idx}",
@@ -965,31 +1073,33 @@ def render_player_screen(code: str, player_id: str) -> None:
                             st.warning(msg)
                         st.rerun(scope="fragment")
             else:
-                st.info("בחר את כל התשובות הנכונות ולחץ על 'שלח תשובות':")
-                selected_multi = []
-                for idx, opt_text in enumerate(opts):
-                    if st.checkbox(
-                        f"{HEBREW_LETTERS[idx]}. {opt_text}",
-                        key=f"p_multi_{code}_{q_idx}_{idx}",
+                with st.container(border=True):
+                    st.caption("סמן את כל התשובות הנכונות ולחץ על 'שלח תשובות':")
+                    selected_multi = []
+                    for idx, opt_text in enumerate(opts):
+                        if st.checkbox(
+                            f"{HEBREW_LETTERS[idx]}. {opt_text}",
+                            key=f"p_multi_{code}_{q_idx}_{idx}",
+                        ):
+                            selected_multi.append(idx)
+                    st.write("")
+                    if st.button(
+                        "שלח תשובות ✅",
+                        type="primary",
+                        width="stretch",
+                        key=f"p_multi_submit_{code}_{q_idx}",
                     ):
-                        selected_multi.append(idx)
-                if st.button(
-                    "שלח תשובות ✅",
-                    type="primary",
-                    width="stretch",
-                    key=f"p_multi_submit_{code}_{q_idx}",
-                ):
-                    ok, msg = store.submit_answer(code, player_id, q_idx, selected_multi)
-                    if not ok:
-                        st.warning(msg)
-                    st.rerun(scope="fragment")
+                        ok, msg = store.submit_answer(code, player_id, q_idx, selected_multi)
+                        if not ok:
+                            st.warning(msg)
+                        st.rerun(scope="fragment")
 
     # --- תוצאות ביניים בנייד ---
     elif state == "RESULTS":
         q_idx = room["current_q_idx"]
         q = quiz["questions"][q_idx]
         my_ans = player["answers"].get(q_idx)
-        correct_texts = " , ".join(
+        correct_texts = "  •  ".join(
             f"{HEBREW_LETTERS[i]}. {q['options'][i]}" for i in q["correct_indices"] if i < len(q["options"])
         )
 
@@ -1000,29 +1110,30 @@ def render_player_screen(code: str, player_id: str) -> None:
             render_html(f"""
             <div class="feedback-correct">
                 <div style="font-size:3rem; margin-bottom:6px;">🎉</div>
-                <h2 style="margin:0 0 6px 0; font-weight:900;">כל הכבוד! תשובה נכונה</h2>
-                <div style="font-size:1.5rem; font-weight:900; color:#6ee7b7;">+{my_ans['points']} נקודות</div>
-                <p style="color:#e2e8f0; margin-top:8px;">
-                    ענית תוך {my_ans['time_taken']:.2f} שנ' &nbsp;|&nbsp; מיקום נוכחי: #{my_rank} מתוך {len(leaderboard)}
-                </p>
+                <h2 style="margin:0 0 8px 0; font-weight:900;">כל הכבוד! תשובה נכונה</h2>
+                <div style="font-size:1.7rem; font-weight:900; color:#6ee7b7; font-variant-numeric:tabular-nums;">+{my_ans['points']} נקודות</div>
+                <div style="margin-top:12px;">
+                    <span class="badge-pill badge-emerald">⏱️ {my_ans['time_taken']:.2f} שנ'</span>
+                    <span class="badge-pill badge-amber">🏅 מיקום #{my_rank} מתוך {len(leaderboard)}</span>
+                </div>
             </div>
             """)
         elif my_ans:
             render_html(f"""
             <div class="feedback-wrong">
                 <div style="font-size:3rem; margin-bottom:6px;">😅</div>
-                <h2 style="margin:0 0 6px 0; font-weight:900;">לא מדויק הפעם (+0 נק')</h2>
-                <p style="color:#fecdd3; font-weight:700; margin:8px 0;">התשובה הנכונה: {esc(correct_texts)}</p>
-                <p style="color:#e2e8f0; margin:0;">מיקום נוכחי: #{my_rank} מתוך {len(leaderboard)}</p>
+                <h2 style="margin:0 0 8px 0; font-weight:900;">לא מדויק הפעם (+0 נק')</h2>
+                <p style="color:#fecdd3; font-weight:700; margin:10px 0;">התשובה הנכונה: {esc(correct_texts)}</p>
+                <span class="badge-pill">🏅 מיקום נוכחי: #{my_rank} מתוך {len(leaderboard)}</span>
             </div>
             """)
         else:
             render_html(f"""
             <div class="feedback-wrong">
                 <div style="font-size:3rem; margin-bottom:6px;">⏰</div>
-                <h2 style="margin:0 0 6px 0; font-weight:900;">נגמר הזמן! (+0 נק')</h2>
-                <p style="color:#fecdd3; font-weight:700; margin:8px 0;">התשובה הנכונה: {esc(correct_texts)}</p>
-                <p style="color:#e2e8f0; margin:0;">מיקום נוכחי: #{my_rank} מתוך {len(leaderboard)}</p>
+                <h2 style="margin:0 0 8px 0; font-weight:900;">נגמר הזמן! (+0 נק')</h2>
+                <p style="color:#fecdd3; font-weight:700; margin:10px 0;">התשובה הנכונה: {esc(correct_texts)}</p>
+                <span class="badge-pill">🏅 מיקום נוכחי: #{my_rank} מתוך {len(leaderboard)}</span>
             </div>
             """)
 
@@ -1040,7 +1151,7 @@ def render_player_screen(code: str, player_id: str) -> None:
 
         if step < 3:
             render_html("""
-            <div class="glass-card" style="text-align:center; padding:34px 20px;">
+            <div class="glass-hero" style="padding:36px 22px;">
                 <div style="font-size:3rem; margin-bottom:8px;">🥁</div>
                 <h2 style="margin:0 0 8px 0; font-weight:900;">חשיפת המנצחים על המסך הגדול!</h2>
                 <p style="color:#cbd5e1; margin:0;">העיניים למסך המקרן — מיד נדע מי כבש את הפודיום...</p>
@@ -1054,13 +1165,14 @@ def render_player_screen(code: str, player_id: str) -> None:
             medal_map = {1: "🥇 מקום ראשון!", 2: "🥈 מקום שני!", 3: "🥉 מקום שלישי!"}
             headline = medal_map.get(my_rank, f"סיימת במקום #{my_rank}")
             render_html(f"""
-            <div class="glass-card" style="text-align:center; padding:34px 20px;">
-                <div style="font-size:3.2rem; margin-bottom:8px;">🏆</div>
-                <h1 class="hero-title" style="font-size:2.1rem;">{headline}</h1>
-                <p style="font-size:1.3rem; font-weight:800; color:#fde68a; margin:8px 0;">
+            <div class="glass-hero" style="padding:36px 22px;">
+                <div style="margin-bottom:10px;">{player_avatar_html(player['name'], 68)}</div>
+                <div style="font-size:2.4rem; margin-bottom:4px;">🏆</div>
+                <h1 class="hero-title" style="font-size:2.15rem; margin-top:4px;">{headline}</h1>
+                <div class="podium-score" style="display:inline-block; margin:10px 0;">
                     ניקוד סופי: {player['score']:,} נקודות
-                </p>
-                <p style="color:#cbd5e1; margin:0;">מתוך {len(leaderboard)} משתתפים בקורס 🎉</p>
+                </div>
+                <p style="color:#cbd5e1; margin:8px 0 0 0;">מתוך {len(leaderboard)} משתתפים בקורס 🎉</p>
             </div>
             """)
 
