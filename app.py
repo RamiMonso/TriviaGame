@@ -17,7 +17,7 @@ from game_manager import (
     get_game_store,
     get_leaderboard,
 )
-from styles import TUNNEL_SVG, esc, icon, inject_styles, logo_html, md_escape, render_html, screen
+from styles import FLAME, emblem, esc, helmet, icon, inject_styles, logo_html, md_escape, render_html, render_stage, screen
 
 st.set_page_config(
     page_title="QuizGlass | חידון אינטראקטיבי לקורס",
@@ -125,15 +125,28 @@ def uploaded_image_to_data_uri(uploaded_file) -> Optional[str]:
         return None
 
 
-def timer_parts(remaining: float, duration: int) -> tuple[str, str]:
-    """מחזיר את ספרות הזמן ואת פס הזמן כ-HTML."""
+def timer_parts(remaining: float, duration: int, gauge: bool = False) -> tuple[str, str]:
+    """מחזיר את השעון ואת פס הזמן כ-HTML. במקרן השעון הוא מד לחץ, כמו במערכת נשימה."""
     pct = max(0.0, min(100.0, (remaining / max(1, duration)) * 100.0))
     secs = int(remaining + 0.99) if remaining > 0 else 0
-    low = " low" if pct <= 22 else ""
-    return (
-        f'<span class="qs{low}" aria-label="זמן שנותר בשניות">{secs}</span>',
-        f'<div class="tb"><i class="{low.strip()}" style="width:{pct:.1f}%"></i></div>',
-    )
+    low = "low" if pct <= 22 else ""
+    bar = f'<div class="tb"><i class="{low}" style="width:{pct:.1f}%"></i></div>'
+    if not gauge:
+        return f'<span class="gn pq-s {low}" aria-label="זמן שנותר בשניות">{secs}</span>', bar
+
+    ring, tint = 326.7, ("#ff5a68", "#e1203b") if low else ("#fff1cf", "#ff8a3c")
+    dial = f"""<svg viewBox="0 0 120 120" aria-hidden="true"><defs><linearGradient id="gT" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="{tint[0]}"/><stop offset="1" stop-color="{tint[1]}"/></linearGradient></defs>
+    <circle cx="60" cy="60" r="52" fill="none" stroke="#fff" stroke-opacity=".13" stroke-width="9"/>
+    <circle class="arc" cx="60" cy="60" r="52" fill="none" stroke="url(#gT)" stroke-width="9" stroke-linecap="round" transform="rotate(-90 60 60)" stroke-dasharray="{ring}" style="stroke-dashoffset:{ring * (1 - pct / 100):.1f}"/>
+    <g class="tip" style="transform:rotate({3.6 * pct:.1f}deg)"><g transform="translate(60 9) scale(.42) translate(-60 -74)"><path d="{FLAME}" fill="{"#ff3b4e" if low else "#ff7a2a"}"/><path d="M60 52c8 8 12 14 10 22-2 9-18 9-20 0-1-6 6-10 10-22z" fill="#ffe7a8"/></g></g></svg>"""
+    return f'<div class="gauge {low}">{dial}<span class="gn" aria-label="זמן שנותר בשניות">{secs}</span></div>', bar
+
+
+def answer_leds(answered: int, total: int) -> str:
+    """נורית לכל משתתף, נדלקת כשהוא עונה. בקבוצה גדולה כל נורית מייצגת כמה משתתפים."""
+    cells = min(total, 24)
+    lit = round(answered * cells / total) if total else 0
+    return '<span class="leds">' + "".join(f'<i class="led {"on" if k < lit else ""}"></i>' for k in range(cells)) + "</span>"
 
 
 def options_layout(opts: list[str]) -> tuple[int, int, int]:
@@ -158,16 +171,13 @@ def render_home() -> None:
     screen("home")
     prefill_code = str(st.query_params.get("room", "")).strip()
 
-    col_hero, col_form = st.columns([1.1, 1], gap="large")
+    col_hero, col_form = st.columns([1.15, 1], gap="large", vertical_alignment="center")
     with col_hero:
         render_html(f"""
-        <div class="hero">
-            <div>{logo_html()}
-            <div class="k">QuizGlass</div>
-            <div class="t">חידון סיכום אינטראקטיבי</div>
-            <div class="u"></div>
-            <div class="s">הזינו את קוד החדר ושמכם כדי להצטרף למשחק ישירות מהנייד!</div></div>
-            {TUNNEL_SVG}
+        <div class="hero">{logo_html() or emblem()}
+            <div class="t">חידון המנהרה</div>
+            <div class="c">שיעור סיכום בקורס כיבוי וחילוץ במנהרות רכבת</div>
+            <div class="s">הזינו את קוד החדר ושמכם כדי להצטרף למשחק ישירות מהנייד!</div>
         </div>
         """)
 
@@ -589,7 +599,6 @@ def render_admin_dashboard() -> None:
                         code = store.create_room(q["id"])
                         if code:
                             st.session_state["host_room_code"] = code
-                            st.session_state.pop(f"host_balloons_{code}", None)
                             st.rerun()
 
         st.session_state["app_url_input"] = st.text_input(
@@ -605,7 +614,6 @@ def render_admin_dashboard() -> None:
 
 @st.fragment(run_every="1s")
 def render_host_live_screen(code: str) -> None:
-    screen("host")
     room = store.get_room_snapshot(code)
     if not room:
         st.warning("החדר נסגר.")
@@ -620,9 +628,12 @@ def render_host_live_screen(code: str) -> None:
     q_idx = room["current_q_idx"]
     questions = quiz["questions"]
 
+    muted = bool(st.session_state.get("muted"))
+    screen("host", f"st-{state.lower()} q{q_idx} p{room['podium_step'] if state == 'PODIUM' else 0} {'mute' if muted else ''}")
+
     # --- סרגל עליון: פרטי החדר והפעולה הבאה של המנחה, תמיד באותו מקום ---
     with st.container(key="hostbar"):
-        b_info, b_action, b_close = st.columns([5, 2, 1], vertical_alignment="center")
+        b_info, b_action, b_sound, b_close = st.columns([5, 2, 0.95, 0.95], vertical_alignment="center")
         with b_info:
             render_html(f"""
             <div class="hb">{logo_html()}<span class="n">{esc(quiz['title'])}</span>
@@ -647,6 +658,10 @@ def render_host_live_screen(code: str) -> None:
                 if st.button("חשוף את המקום הבא", type="primary", width="stretch", key="host_podium_next"):
                     store.advance_podium(code)
                     st.rerun(scope="fragment")
+        with b_sound:
+            if st.button("הפעל צליל" if muted else "השתק", width="stretch", key="host_sound"):
+                st.session_state["muted"] = not muted
+                st.rerun(scope="fragment")
         with b_close:
             if st.button("סגור חדר", width="stretch", key="host_close_room"):
                 store.close_room(code)
@@ -654,6 +669,7 @@ def render_host_live_screen(code: str) -> None:
                 st.rerun()
 
     if state == "LOBBY":
+        digits = "".join(f'<b style="--i:{k}">{esc(ch)}</b>' for k, ch in enumerate(str(code)))
         app_url = st.session_state.get("app_url_input", "").strip().rstrip("/")
         url_html = qr_html = ""
         if app_url:
@@ -663,13 +679,13 @@ def render_host_live_screen(code: str) -> None:
         <div class="lob"><div>
             <div class="h">היכנסו בדפדפן בנייד והזינו את קוד החדר:</div>
             {url_html}
-            <div class="room-code-digits">{esc(code)}</div>
+            <div class="room-code-digits">{digits}</div>
         </div>{qr_html}</div>
         """)
-        chips = "".join(f'<span>{esc(p["name"])}</span>' for p in players)
+        chips = "".join(f'<span class="chip">{esc(p["name"])}{helmet(p["name"])}</span>' for p in players)
         render_html(f"""
         <div class="plh">משתתפים בלובי ({len(players)})</div>
-        <div class="pls">{chips or '<em>ממתין לשחקנים שיצטרפו לחדר...</em>'}</div>
+        <div class="pls {'many' if len(players) > 18 else ''}">{chips or '<em>ממתין לשחקנים שיצטרפו לחדר...</em>'}</div>
         """)
 
     elif state == "QUESTION":
@@ -677,30 +693,30 @@ def render_host_live_screen(code: str) -> None:
         duration = int(q.get("time_limit") or quiz.get("global_time") or 20)
         remaining = max(0.0, duration - (time.time() - room["question_start_time"]))
         answered_count = sum(1 for p in players if q_idx in p["answers"])
-        secs_html, bar_html = timer_parts(remaining, duration)
+        secs_html, bar_html = timer_parts(remaining, duration, gauge=True)
 
         render_html(f"""
         <div><div class="qtop">
             <span class="qn">שאלה {q_idx + 1} <small>מתוך {len(questions)}</small></span>
             <span class="qk {'multi' if q['type'] == 'multi_select' else ''}">{question_type_label(q['type'])}</span>
-            <span class="qa">ענו <b>{answered_count}</b> מתוך <b>{len(players)}</b></span>{secs_html}
+            <span class="qa">{answer_leds(answered_count, len(players))}<span>ענו <b>{answered_count}</b> מתוך <b>{len(players)}</b></span></span>{secs_html}
         </div>{bar_html}</div>
         """)
 
         cols, rows, size = options_layout(q["options"])
-        opts_html = "".join(
-            f'<div class="o"><span class="lt">{get_option_letter(i)}</span><span>{esc(o)}</span></div>'
-            for i, o in enumerate(q["options"])
-        )
         img = q.get("image_data")
         img_html = f'<div class="pic"><img alt="" src="{html.escape(str(img), quote=True)}"></div>' if img else ""
         if img:
             cols, rows, size = (1, len(q["options"]), min(size, 26)) if len(q["options"]) <= 5 else (2, -(-len(q["options"]) // 2), 20)
+        opts_html = "".join(
+            f'<div class="o" style="--i:{i};--fx:{(1 if (i % cols) < cols / 2 else -1) * -140}px"><span class="lt">{get_option_letter(i)}</span><span>{esc(o)}</span></div>'
+            for i, o in enumerate(q["options"])
+        )
         render_html(f"""
-        <div class="hwrap">
+        <div class="hwrap e{q_idx % 2}">
             <div class="hq {'long' if len(q['text']) > 75 else ''}">{esc(q['text'])}</div>
             <div class="hbody {'img' if img else ''}">
-                <div class="ho" style="--c:{cols};--rows:{rows};--s:{size}">{opts_html}</div>{img_html}
+                <div class="ho" style="--c:{cols};--rows:{rows};--s:{size};--st:{40 if len(q["options"]) > 6 else 90}ms">{opts_html}</div>{img_html}
             </div>
         </div>
         """)
@@ -713,27 +729,26 @@ def render_host_live_screen(code: str) -> None:
         longest = max(len(o) for o in q["options"])
 
         render_html(f"""
-        <div class="qtop"><span class="qn">שאלה {q_idx + 1} <small>מתוך {len(questions)}</small></span>
+        <div class="qtop nog"><span class="qn">שאלה {q_idx + 1} <small>מתוך {len(questions)}</small></span>
         <span class="qk">התשובה הנכונה מסומנת בירוק</span></div>
         """)
         render_html(f'<div class="hq {"long" if len(q["text"]) > 60 else ""}">{esc(q["text"])}</div>')
 
         rows_html = "".join(
-            f"""<div class="dr {'c' if i in correct_set else ''}">
+            f"""<div class="dr {'c' if i in correct_set else ''}"><i style="width:{stats['percentages'][i]}%"></i>
             <div class="l"><span class="lt">{icon("check") if i in correct_set else get_option_letter(i)}</span><span>{esc(o)}</span>
-            <span class="v">{stats['percentages'][i]}% ({stats['counts'][i]})</span></div>
-            <div class="b"><i style="width:{stats['percentages'][i]}%"></i></div></div>"""
+            <span class="v">{stats['percentages'][i]}% ({stats['counts'][i]})</span></div></div>"""
             for i, o in enumerate(q["options"])
         )
         if n_opts > 12:
-            layout = "--c:2;--g:7;--s:18;--h:7"
+            layout = "--c:2;--g:6;--s:18;--h:3"
         elif n_opts > 6:
-            layout = "--c:2;--g:11;--s:19;--h:9"
+            layout = "--c:2;--g:10;--s:20;--h:8"
         else:
-            layout = f"--c:1;--g:{15 if n_opts <= 4 else 11};--s:{24 if longest <= 60 else 19};--h:{16 if n_opts <= 4 else 11}"
+            layout = f"--c:1;--g:{13 if n_opts <= 4 else 9};--s:{26 if longest <= 60 else 20};--h:{13 if n_opts <= 4 else 7}"
 
         fast_html = "".join(
-            f"""<div class="fr"><span class="r r{r}">{r}</span><span class="nm">{esc(item['name'])}</span>
+            f"""<div class="fr" style="--i:{r}"><span class="r r{r}">{r}</span>{helmet(item['name'])}<span class="nm">{esc(item['name'])}</span>
             <span class="p">{item['points']}+<small>{item['time_taken']:.2f} שנ'</small></span></div>"""
             for r, item in enumerate(stats["fastest_top5"], 1)
         ) or '<div class="none">אף משתתף לא ענה נכונה על שאלה זו הפעם.</div>'
@@ -749,10 +764,6 @@ def render_host_live_screen(code: str) -> None:
         leaderboard = get_leaderboard(room)
         step = room["podium_step"]
 
-        if step >= 3 and not st.session_state.get(f"host_balloons_{code}"):
-            st.balloons()
-            st.session_state[f"host_balloons_{code}"] = True
-
         def podium_html(rank: int, reveal_step: int) -> str:
             if rank > len(leaderboard):
                 return "<div></div>"
@@ -761,8 +772,8 @@ def render_host_live_screen(code: str) -> None:
             name = esc(p["name"]) if shown else ""
             score = f"{p['score']:,} נקודות" if shown else ""
             return (
-                f'<div class="pd p{rank} {"show" if shown else "hid"}"><div class="nm">{name}</div>'
-                f'<div class="sc">{score}</div><div class="bl">{rank if shown else "?"}</div></div>'
+                f'<div class="pd p{rank} {"show" if shown else "hid"}"><div class="who">{helmet(p["name"]) if shown else ""}<div class="nm">{name}</div>'
+                f'<div class="sc">{score}</div></div><div class="bl">{rank if shown else "?"}</div></div>'
             )
 
         render_html("""
@@ -791,9 +802,22 @@ def leave_game() -> None:
     st.rerun()
 
 
-def feedback_card(kind: str, icon_name: str, title: str, points: str = "", answers: str = "", meta: str = "") -> None:
+def points_html(points: int) -> str:
+    """ניקוד שרץ מאפס עד לתוצאה."""
+    return f'+<span class="num" style="--to:{int(points)}" aria-label="{int(points)}"></span> <small>נקודות</small>'
+
+
+def current_streak(player: dict, q_idx: int) -> int:
+    """כמה תשובות נכונות ברצף, עד השאלה הנוכחית."""
+    n = 0
+    while q_idx - n >= 0 and (player["answers"].get(q_idx - n) or {}).get("is_correct"):
+        n += 1
+    return n
+
+
+def feedback_card(kind: str, icon_name: str, title: str, points: str = "", answers: str = "", meta: str = "", emblem: str = "") -> None:
     render_html(f"""
-    <div class="fbk {kind}"><div class="i">{icon(icon_name)}</div><div class="h">{title}</div>
+    <div class="fbk {kind}"><div class="i">{emblem or icon(icon_name)}</div><div class="h">{title}</div>
     {f'<div class="p">{points}</div>' if points else ''}{f'<div class="a">{answers}</div>' if answers else ''}
     {f'<div class="m">{meta}</div>' if meta else ''}</div>
     """)
@@ -801,9 +825,9 @@ def feedback_card(kind: str, icon_name: str, title: str, points: str = "", answe
 
 @st.fragment(run_every="1s")
 def render_player_screen(code: str, player_id: str) -> None:
-    screen("play")
     room = store.get_room_snapshot(code)
     if not room or player_id not in room["players"]:
+        screen("play")
         feedback_card("", "screen", "המשחק הסתיים או שהחדר נסגר", meta="אפשר לחזור למסך הבית ולהצטרף למשחק חדש.")
         if st.button("חזרה למסך הבית", type="primary", width="stretch", key="player_lost_home"):
             leave_game()
@@ -813,10 +837,17 @@ def render_player_screen(code: str, player_id: str) -> None:
     quiz = room["quiz"]
     state = room["state"]
 
+    mood = ""
+    if state == "RESULTS":
+        mood = "ok" if (player["answers"].get(room["current_q_idx"]) or {}).get("is_correct") else "bad"
+    elif state == "PODIUM" and room["podium_step"] >= 3:
+        mood = "win" if player_id in [p["id"] for p in get_leaderboard(room)[:3]] else ""
+    screen("play", f"st-{state.lower()} q{room['current_q_idx']} {mood}")
+
     with st.container(key="pbar"):
         top1, top2 = st.columns([3, 1], vertical_alignment="center")
         with top1:
-            render_html(f'<div class="pb"><span class="nm">{esc(player["name"])}</span><span class="sc">{player["score"]:,} נק\'</span></div>')
+            render_html(f'<div class="pb">{helmet(player["name"])}<span class="nm">{esc(player["name"])}</span><span class="sc">{player["score"]:,} נק\'</span></div>')
         with top2:
             if st.button("יציאה", key="player_exit_btn"):
                 leave_game()
@@ -824,7 +855,7 @@ def render_player_screen(code: str, player_id: str) -> None:
     # --- לובי שחקן ---
     if state == "LOBBY":
         feedback_card(
-            "", "check", f"אתה בפנים, {esc(player['name'])}!",
+            "live", "check", f"אתה בפנים, {esc(player['name'])}!", emblem=helmet(player["name"]),
             meta=f"<b>{esc(quiz['title'])}</b><br>קוד חדר {esc(code)}, {len(room['players'])} משתתפים",
         )
         render_html('<div class="wait">ממתין שהמנחה יתחיל את המשחק...</div>')
@@ -841,7 +872,7 @@ def render_player_screen(code: str, player_id: str) -> None:
         render_html(f"""
         <div><div class="ptop"><span class="qn">שאלה {q_idx + 1} <small>מתוך {len(questions)}</small></span>{secs_html}</div>{bar_html}</div>
         """)
-        render_html(f'<div class="pq">{esc(q["text"])}</div>')
+        render_html(f'<div class="pq e{q_idx % 2}">{esc(q["text"])}</div>')
         if q.get("image_data"):
             st.image(q["image_data"], width="stretch")
 
@@ -850,7 +881,7 @@ def render_player_screen(code: str, player_id: str) -> None:
             chosen = "".join(
                 f"<span>{get_option_letter(i)}. {esc(q['options'][i])}</span>" for i in my_ans["selected"] if i < len(q["options"])
             )
-            feedback_card("", "check", "התשובה שלך נקלטה!", answers=chosen, meta=f"זמן מענה: {my_ans['time_taken']:.2f} שנ'")
+            feedback_card("live", "check", "התשובה שלך נקלטה!", answers=chosen, meta=f"זמן מענה: {my_ans['time_taken']:.2f} שנ'")
             render_html('<div class="wait">ממתין לסיום השאלה...</div>')
         else:
             is_multi = q["type"] == "multi_select"
@@ -894,10 +925,13 @@ def render_player_screen(code: str, player_id: str) -> None:
         rank_txt = f"מיקום נוכחי: <b>{my_rank}</b> מתוך {len(leaderboard)}"
         timed = f"ענית תוך {my_ans['time_taken']:.2f} שנ'<br>{rank_txt}" if my_ans else rank_txt
 
+        run = current_streak(player, q_idx)
+        streak = f'<br><span class="streak">{icon("bolt")}{run} תשובות נכונות ברצף</span>' if run >= 2 else ""
+
         if my_ans and my_ans["is_correct"]:
-            feedback_card("ok", "check", "כל הכבוד! תשובה נכונה", f"{my_ans['points']}+ נקודות", meta=timed)
+            feedback_card("ok", "check", "כל הכבוד! תשובה נכונה", points_html(my_ans["points"]), meta=timed + streak)
         elif my_ans and my_ans.get("points", 0) > 0:
-            feedback_card("half", "half", "תשובה חלקית", f"{my_ans['points']}+ נקודות", correct, timed)
+            feedback_card("half", "half", "תשובה חלקית", points_html(my_ans["points"]), correct, timed)
         elif my_ans:
             feedback_card("bad", "x", "לא מדויק הפעם", answers=correct, meta=rank_txt)
         else:
@@ -910,14 +944,11 @@ def render_player_screen(code: str, player_id: str) -> None:
         my_rank = next((i + 1 for i, p in enumerate(leaderboard) if p["id"] == player_id), len(leaderboard))
 
         if room["podium_step"] < 3:
-            feedback_card("", "screen", "חשיפת המנצחים על המסך הגדול!", meta="העיניים למסך המקרן, מיד נדע מי כבש את הפודיום...")
+            feedback_card("live", "screen", "חשיפת המנצחים על המסך הגדול!", meta="העיניים למסך המקרן, מיד נדע מי כבש את הפודיום...")
         else:
-            if my_rank <= 3 and not st.session_state.get(f"player_balloons_{code}"):
-                st.balloons()
-                st.session_state[f"player_balloons_{code}"] = True
             headline = {1: "מקום ראשון!", 2: "מקום שני!", 3: "מקום שלישי!"}.get(my_rank, f"סיימת במקום {my_rank}")
             feedback_card(
-                "half" if my_rank <= 3 else "", "cup", headline, f"{player['score']:,} נקודות",
+                "half" if my_rank <= 3 else "", "cup", headline, f"{player['score']:,} <small>נקודות</small>",
                 meta=f"מתוך {len(leaderboard)} משתתפים בקורס",
             )
 
@@ -928,6 +959,7 @@ def render_player_screen(code: str, player_id: str) -> None:
 def main() -> None:
     init_session_state()
     restore_from_query_params()
+    render_stage()
 
     role = st.session_state["role"]
     if role == "admin":
