@@ -346,18 +346,30 @@ class GameStore:
             time_taken = max(0.05, min(float(duration), time.time() - room["question_start_time"]))
 
             clean_selected = sorted(set(int(i) for i in selected_indices))
+            selected_set = set(clean_selected)
             correct_set = set(int(i) for i in q["correct_indices"])
-            is_correct = set(clean_selected) == correct_set
+            is_correct = selected_set == correct_set
+
+            ratio = max(0.0, min(1.0, 1.0 - (time_taken / float(duration))))
+            speed_points = 500 + 500 * ratio
 
             if is_correct:
-                ratio = max(0.0, min(1.0, 1.0 - (time_taken / float(duration))))
-                points = round(500 + 500 * ratio)
+                points = round(speed_points)
+                is_partial = False
+            elif q.get("type") == "multi_select" and correct_set:
+                correct_selected = len(selected_set & correct_set)
+                wrong_selected = len(selected_set - correct_set)
+                partial_ratio = max(0.0, (correct_selected - wrong_selected) / float(len(correct_set)))
+                points = round(partial_ratio * speed_points)
+                is_partial = points > 0
             else:
                 points = 0
+                is_partial = False
 
             player["answers"][q_idx] = {
                 "selected": clean_selected,
                 "is_correct": is_correct,
+                "is_partial": is_partial,
                 "time_taken": round(time_taken, 2),
                 "points": points,
             }
