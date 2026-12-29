@@ -87,6 +87,31 @@ def restore_from_query_params() -> None:
             st.session_state["player_id"] = str(pid_param)
 
 
+def enter_game(code: str, pid: str) -> None:
+    """מכניס את המשתתף לחדר, גם בהצטרפות וגם בחזרה, ושומר את הזיהוי בכתובת."""
+    st.session_state["role"] = "player"
+    st.session_state["player_room_code"] = code
+    st.session_state["player_id"] = pid
+    st.session_state["confirm_exit"] = False
+    st.session_state["claim"] = None
+    st.query_params.from_dict({"room": code, "pid": pid})
+
+
+def find_resume() -> Optional[tuple[str, dict, dict]]:
+    """משחק פעיל שהמשתתף יצא ממנו: לפי הביקור הנוכחי, ואם נפתח דף חדש לפי העוגייה."""
+    saved = [st.session_state.get("resume")]
+    try:
+        saved.append(tuple(str(st.context.cookies.get("trivia_player", "")).split(".", 1)))
+    except Exception:
+        pass
+    for item in saved:
+        if item and len(item) == 2:
+            room = store.get_room_snapshot(item[0])
+            if room and item[1] in room["players"]:
+                return item[0], room, room["players"][item[1]]
+    return None
+
+
 def make_qr_uri(url: str) -> str:
     qr = qrcode.QRCode(version=None, box_size=10, border=1)
     qr.add_data(url)
@@ -183,6 +208,17 @@ def render_home() -> None:
 
     with col_form:
         with st.container(key="joinbox"):
+            resume = find_resume()
+            if resume:
+                r_code, r_room, r_player = resume
+                with st.container(key="resume"):
+                    render_html(f"""
+                    <div class="rs">{helmet(r_player["name"])}<div><b>{esc(r_player["name"])}, המקום שלך שמור</b>
+                    <span>חדר {esc(r_code)}, {r_player["score"]:,} נקודות</span></div></div>
+                    """)
+                    if st.button("חזרה למשחק", type="primary", width="stretch", key="btn_resume"):
+                        enter_game(r_code, r_player["id"])
+                        st.rerun()
             render_html("""
             <div class="formh">הצטרפות למשחק</div>
             <div class="forms">הקוד מופיע על המסך הראשי</div>
@@ -198,18 +234,32 @@ def render_home() -> None:
                 placeholder="למשל נועה לוי",
                 key="home_join_name",
             )
-            if st.button("הצטרף למשחק", type="primary", width="stretch", key="btn_join_game"):
+            if st.button("הצטרף למשחק", type="secondary" if resume else "primary", width="stretch", key="btn_join_game"):
+                st.session_state["claim"] = None
                 ok, msg, pid = store.join_room(join_code, join_name)
                 if ok and pid:
-                    clean_code = join_code.strip()
-                    st.session_state["role"] = "player"
-                    st.session_state["player_room_code"] = clean_code
-                    st.session_state["player_id"] = pid
-                    st.query_params["room"] = clean_code
-                    st.query_params["pid"] = pid
+                    enter_game(join_code.strip(), pid)
                     st.rerun()
+                away = store.find_away_player(join_code, join_name)
+                if away:
+                    st.session_state["claim"] = (join_code.strip(), away, " ".join(join_name.split()))
                 else:
                     st.error(msg)
+
+            # אותו שם כבר בחדר והמסך שלו סגור: כנראה אותו אדם שחוזר, גם מטלפון אחר
+            claim = st.session_state.get("claim")
+            if claim:
+                with st.container(key="claim"):
+                    render_html(f'<div class="ask"><b>{esc(claim[2])} כבר במשחק. זה אתה?</b></div>')
+                    if st.button("כן, להחזיר אותי למשחק", type="primary", width="stretch", key="btn_claim_yes"):
+                        ok, msg, pid = store.join_room(claim[0], claim[2], existing_pid=claim[1])
+                        if ok and pid:
+                            enter_game(claim[0], pid)
+                            st.rerun()
+                        st.error(msg)
+                    if st.button("לא, אבחר שם אחר", width="stretch", key="btn_claim_no"):
+                        st.session_state["claim"] = None
+                        st.rerun()
 
             with st.expander("כניסת מנהל / מנחה", expanded=False, icon=":material/lock:"):
                 pwd = st.text_input("סיסמת מנהל", type="password", key="home_admin_pwd")
@@ -571,6 +621,21 @@ def render_admin_dashboard() -> None:
     tab_play, tab_edit = st.tabs(["הפעלת משחק (מקרן)", "עורך השאלונים"])
 
     with tab_play:
+        # אחרי רענון או סגירה בטעות המנחה חוזר מכאן לחדר שכבר פתוח
+        for r in store.list_rooms():
+            with st.container(key=f"quizrow_room_{r['code']}"):
+                c_txt, c_go = st.columns([4.1, 1.3], gap="small", vertical_alignment="center")
+                with c_txt:
+                    render_html(f"""
+                    <div class="qr-t">חדר {esc(r['code'])} פתוח</div>
+                    <div class="qr-d">{esc(r['title'])}</div>
+                    <div class="qr-m">{r['players']} משתתפים</div>
+                    """)
+                with c_go:
+                    if st.button("חזרה לחדר", type="primary", width="stretch", key=f"back_room_{r['code']}"):
+                        st.session_state["host_room_code"] = r["code"]
+                        st.rerun()
+
         quizzes = store.list_quizzes()
         if not quizzes:
             st.info("אין עדיין שאלונים במערכת. צור שאלון בלשונית 'עורך השאלונים'.")
@@ -664,6 +729,18 @@ def render_host_live_screen(code: str) -> None:
                 st.rerun(scope="fragment")
         with b_close:
             if st.button("סגור חדר", width="stretch", key="host_close_room"):
+                st.session_state["confirm_close"] = True
+
+    if st.session_state.get("confirm_close"):
+        with st.container(key="askclose"):
+            render_html("""
+            <div class="ask"><b>לסגור את החדר?</b><span>המשחק ייפסק לכל המשתתפים והניקוד יימחק. אי אפשר לשחזר.</span></div>
+            """)
+            if st.button("להמשיך במשחק", type="primary", width="stretch", key="close_no"):
+                st.session_state["confirm_close"] = False
+                st.rerun(scope="fragment")
+            if st.button("לסגור את החדר", width="stretch", key="close_yes"):
+                st.session_state["confirm_close"] = False
                 store.close_room(code)
                 st.session_state["host_room_code"] = None
                 st.rerun()
@@ -795,10 +872,15 @@ def render_host_live_screen(code: str) -> None:
 # מסך שחקן בטלפון הנייד
 # ==========================================
 def leave_game() -> None:
+    code, pid = st.session_state.get("player_room_code"), st.session_state.get("player_id")
+    room = store.get_room_snapshot(code) if code else None
+    can_return = bool(room and pid in room["players"])
+    st.session_state["resume"] = (code, pid) if can_return else None
+    st.session_state["confirm_exit"] = False
     st.session_state["role"] = None
     st.session_state["player_room_code"] = None
     st.session_state["player_id"] = None
-    st.query_params.clear()
+    st.query_params.from_dict({"room": code} if can_return else {})
     st.rerun()
 
 
@@ -833,6 +915,7 @@ def render_player_screen(code: str, player_id: str) -> None:
             leave_game()
         return
 
+    store.touch_player(code, player_id)
     player = room["players"][player_id]
     quiz = room["quiz"]
     state = room["state"]
@@ -842,7 +925,7 @@ def render_player_screen(code: str, player_id: str) -> None:
         mood = "ok" if (player["answers"].get(room["current_q_idx"]) or {}).get("is_correct") else "bad"
     elif state == "PODIUM" and room["podium_step"] >= 3:
         mood = "win" if player_id in [p["id"] for p in get_leaderboard(room)[:3]] else ""
-    screen("play", f"st-{state.lower()} q{room['current_q_idx']} {mood}")
+    screen("play", f"st-{state.lower()} q{room['current_q_idx']} {mood} me-{code}.{player_id}")
 
     with st.container(key="pbar"):
         top1, top2 = st.columns([3, 1], vertical_alignment="center")
@@ -850,6 +933,17 @@ def render_player_screen(code: str, player_id: str) -> None:
             render_html(f'<div class="pb">{helmet(player["name"])}<span class="nm">{esc(player["name"])}</span><span class="sc">{player["score"]:,} נק\'</span></div>')
         with top2:
             if st.button("יציאה", key="player_exit_btn"):
+                st.session_state["confirm_exit"] = True
+
+    if st.session_state.get("confirm_exit"):
+        with st.container(key="askexit"):
+            render_html("""
+            <div class="ask"><b>לצאת מהמשחק?</b><span>השעון ממשיך לרוץ. הניקוד נשמר, ואפשר לחזור כל עוד החדר פתוח.</span></div>
+            """)
+            if st.button("להישאר במשחק", type="primary", width="stretch", key="exit_no"):
+                st.session_state["confirm_exit"] = False
+                st.rerun(scope="fragment")
+            if st.button("לצאת", width="stretch", key="exit_yes"):
                 leave_game()
 
     # --- לובי שחקן ---

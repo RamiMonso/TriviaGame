@@ -64,6 +64,10 @@ DEFAULT_SAMPLE_QUIZ = {
 }
 
 
+# מסך פתוח מתרענן בכל שנייה. בלי רענון לאורך הזמן הזה המשתתף נחשב מנותק
+AWAY_AFTER_SECONDS = 6
+
+
 class GameStore:
     def __init__(self) -> None:
         self.lock = threading.Lock()
@@ -186,6 +190,31 @@ class GameStore:
                 "created_at": time.time(),
             }
             return code
+
+    def list_rooms(self) -> list[dict]:
+        """חדרים פתוחים, מהחדש לישן."""
+        with self.lock:
+            rows = [
+                {"code": r["code"], "title": r["quiz"]["title"], "state": r["state"], "players": len(r["players"])}
+                for r in sorted(self.rooms.values(), key=lambda r: -r["created_at"])
+            ]
+        return rows
+
+    def touch_player(self, code: str, pid: str) -> None:
+        """מסמן שהמסך של המשתתף פתוח כרגע."""
+        with self.lock:
+            player = self.rooms.get(code, {}).get("players", {}).get(pid)
+            if player:
+                player["last_seen"] = time.time()
+
+    def find_away_player(self, code: str, name: str) -> Optional[str]:
+        """משתתף בשם הזה שהמסך שלו אינו פתוח כרגע, ולכן אפשר להציע לו לחזור."""
+        wanted = " ".join(name.strip().split())[:24].lower()
+        with self.lock:
+            for p in self.rooms.get(code.strip(), {}).get("players", {}).values():
+                if wanted and p["name"].lower() == wanted and time.time() - p.get("last_seen", 0) > AWAY_AFTER_SECONDS:
+                    return p["id"]
+        return None
 
     def close_room(self, code: str) -> None:
         with self.lock:
@@ -383,6 +412,8 @@ class GameStore:
 
 @st.cache_resource
 def get_game_store() -> GameStore:
+    # להעלות את המספר כשמוסיפים יכולות ל-GameStore, כדי שהשרת לא ימשיך עם מופע ישן מהזיכרון
+    store_version = 2  # noqa: F841
     return GameStore()
 
 

@@ -43,9 +43,19 @@ const chord=(fs,t,d,vol)=>fs.forEach((f,i)=>tone(f,t+i*.07,d,'triangle',vol));
 
 let key='',st='',host=false,muted=false,warpT=0,prog=0,want=0,lastSec=-1,lastN=0,mx=0,my=0,tx=0,ty=0;
 D.addEventListener('pointermove',e=>{if(e.pointerType!='mouse')return;tx=e.clientX/P.innerWidth-.5;ty=e.clientY/P.innerHeight-.5},{passive:true});
+// משתתף במשחק: שומרים את הזיהוי בעוגייה, ולחיצה על "אחורה" פותחת אזהרה במקום לצאת
+let guard='';
+function protect(c){const me=(c.find(q=>q.startsWith('me-'))||'').slice(3);
+  if(!me){guard='';return}
+  if(guard===me)return;guard=me;
+  try{D.cookie='trivia_player='+me+'; path=/; max-age=43200; SameSite=Lax'+(P.location.protocol=='https:'?'; Secure':'')}catch(e){}
+  try{P.history.pushState(P.history.state,'',P.location.href)}catch(e){}}
+P.addEventListener('popstate',()=>{if(!guard||D.querySelector('.st-key-askexit'))return;
+  const b=D.querySelector('.st-key-player_exit_btn button');if(!b)return;
+  try{P.history.pushState(P.history.state,'',P.location.href)}catch(e){}b.click()});
 function read(){
   const m=[...D.querySelectorAll('.scr')].pop();if(!m)return;
-  const c=[...m.classList],k=c.join(' ');host=c.includes('scr-host');muted=c.includes('mute');
+  const c=[...m.classList],k=c.join(' ');host=c.includes('scr-host');muted=c.includes('mute');protect(c);
   if(k!==key){const first=!key,prev=st;key=k;st=(c.find(q=>q.startsWith('st-'))||'st-').slice(3);if(!first||st)enter(prev,c)}
   if(st=='question'){const b=D.querySelector('.tb i');want=b?1-parseFloat(b.style.width)/100:0;
     const s=D.querySelector('.gn');const n=s?parseInt(s.textContent):-1;if(host&&n!==lastSec&&n>0&&n<=5)tone(n==1?1180:880,0,.12,'square',.05);lastSec=n;
