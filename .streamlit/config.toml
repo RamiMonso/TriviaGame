@@ -8,3 +8,7 @@ backgroundColor = "#070b16"
 secondaryBackgroundColor = "#141c30"
 textColor = "#f3f6fc"
 font = "sans serif"
+
+[runner]
+# ניקוי זיכרון מלא אחרי כל רענון חונק את השרת כשכיתה שלמה מחוברת
+postScriptGC = false

@@ -10,6 +10,7 @@ from urllib.parse import urlsplit
 import qrcode
 from PIL import Image
 import streamlit as st
+from streamlit import config as st_config
 
 from game_manager import (
     QUESTION_TYPES,
@@ -25,6 +26,12 @@ st.set_page_config(
     layout="wide",
     initial_sidebar_state="collapsed",
 )
+
+# גם כאן ולא רק ב-config.toml, כדי שההגדרה תחול בלי לאתחל את השרת
+try:
+    st_config.set_option("runner.postScriptGC", False)
+except Exception:
+    pass
 
 inject_styles()
 store = get_game_store()

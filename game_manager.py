@@ -258,7 +258,10 @@ class GameStore:
             if not room:
                 return None
             self._sync_room_unlocked(room)
-            return copy.deepcopy(room)
+            # נקרא פעם בשנייה מכל טלפון. השאלון לא משתנה במהלך משחק, ולכן מעתיקים רק את מה שמשתנה
+            snap = dict(room)
+            snap["players"] = {pid: {**p, "answers": dict(p["answers"])} for pid, p in room["players"].items()}
+            return snap
 
     def join_room(
         self, code: str, name: str, existing_pid: Optional[str] = None
