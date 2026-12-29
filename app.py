@@ -980,7 +980,7 @@ def render_player_screen(code: str, player_id: str) -> None:
         else:
             is_multi = q["type"] == "multi_select"
             render_html(f'<div class="pk {"multi" if is_multi else ""}">{question_type_label(q["type"], is_player=True)}</div>')
-            top_slot = st.empty()
+            top_box = st.container(key="psendtop")
             selected: list[int] = []
             submitted = False
             with st.container(key="popts"):
@@ -996,7 +996,7 @@ def render_player_screen(code: str, player_id: str) -> None:
                 label = f"שלח תשובות ({len(selected)} נבחרו)" if selected else "שלח תשובות"
                 with st.container(key="psend"):
                     end_click = st.button(label, type="primary", width="stretch", key=f"p_multi_submit_{code}_{q_idx}")
-                with top_slot.container(key="psendtop"):
+                with top_box:
                     top_click = st.button(label, type="primary", width="stretch", key=f"p_multi_submit_top_{code}_{q_idx}")
                 submitted = end_click or top_click
                 if submitted and not selected:
