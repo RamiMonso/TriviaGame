@@ -324,7 +324,7 @@ html,body,.stApp,.stApp :not([data-testid="stIconMaterial"]):not([translate="no"
 .lb .fr{font-size:17px;padding:8px 12px;border-radius:11px;gap:12px;animation:none}
 
 /* טלפון של החניך */
-.stApp:has(.scr-play) .block-container{max-width:600px;padding:10px 14px 96px}
+.stApp:has(.scr-play) .block-container{max-width:600px;padding:10px 14px 190px}
 .stApp:has(.scr-play) [data-testid="stVerticalBlock"]{gap:12px}
 .stApp:has(.scr-play) [data-testid="stMain"]{overflow-x:hidden}
 .st-key-pbar{background:linear-gradient(155deg,rgba(74,93,142,.9),rgba(20,28,52,.94));box-shadow:var(--rim);border-radius:20px;padding:8px 12px 8px 8px}
@@ -366,9 +366,10 @@ html,body,.stApp,.stApp :not([data-testid="stIconMaterial"]):not([translate="no"
 .st-key-popts [data-testid="stCheckbox"] label:has(input:checked) p{color:#fff}
 .st-key-popts [data-testid="stCheckbox"] label:has(input:checked) strong{background:linear-gradient(180deg,#fff,#c9dcf5);color:#14203c}
 .st-key-popts [data-testid="stCheckbox"] label:has(input:focus-visible){outline:3px solid #ffc83a;outline-offset:3px}
-.st-key-psend{position:fixed!important;bottom:0;left:0;right:0;width:100%!important;padding:26px max(14px,calc(50vw - 286px)) 54px;background:linear-gradient(180deg,rgba(7,11,22,0),rgba(7,11,22,.95) 28%);z-index:50!important}
-.stApp:has(.st-key-psend) .block-container{padding-bottom:170px}
-.st-key-psend button{min-height:62px!important;font-size:20px!important;font-weight:900!important;border-radius:17px!important}
+.st-key-psend button,.st-key-psendtop button{min-height:60px!important;font-size:20px!important;font-weight:900!important;border-radius:17px!important}
+.st-key-psend{margin-top:8px}
+/* כפתור השליחה העליון נדבק לראש המסך. לא מצמידים לתחתית: סרגל הדפדפן והתג של Streamlit מכסים אותה בטלפון */
+[data-testid="stElementContainer"]:has(>.st-key-psendtop),[data-testid="stLayoutWrapper"]:has(.st-key-psendtop):not(:has(.st-key-popts)),[data-testid="stEmpty"]:has(.st-key-psendtop){position:sticky!important;top:8px;z-index:40!important}
 .fbk{position:relative;border-radius:26px;padding:32px 22px 28px;background:var(--glass);box-shadow:var(--rim);line-height:1.5;font-size:17px;animation:flip .7s var(--ease) both}
 .fbk .i{position:relative;width:92px;height:92px;border-radius:50%;margin:0 auto 16px;display:flex;align-items:center;justify-content:center;background:linear-gradient(145deg,rgba(255,255,255,.26),rgba(255,255,255,.07));box-shadow:inset 0 1px 0 rgba(255,255,255,.45),inset 0 0 0 1px rgba(255,255,255,.2),0 16px 28px -8px rgba(0,0,0,.6)}
 .fbk .i .ic{width:46px;height:46px}.fbk .i .hel{width:64px;height:52px}

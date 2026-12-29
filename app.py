@@ -980,6 +980,7 @@ def render_player_screen(code: str, player_id: str) -> None:
         else:
             is_multi = q["type"] == "multi_select"
             render_html(f'<div class="pk {"multi" if is_multi else ""}">{question_type_label(q["type"], is_player=True)}</div>')
+            top_slot = st.empty()
             selected: list[int] = []
             submitted = False
             with st.container(key="popts"):
@@ -991,15 +992,16 @@ def render_player_screen(code: str, player_id: str) -> None:
                     elif st.button(label, width="stretch", key=f"p_ans_{code}_{q_idx}_{idx}"):
                         selected, submitted = [idx], True
             if is_multi:
+                # הכפתור תמיד פעיל: הסימונים נשלחים יחד עם הלחיצה, גם אם השרת עוד לא עדכן את המונה
+                label = f"שלח תשובות ({len(selected)} נבחרו)" if selected else "שלח תשובות"
                 with st.container(key="psend"):
-                    submit_label = f"שלח תשובות ({len(selected)} נבחרו)" if selected else "סמנו תשובות כדי לשלוח"
-                    submitted = st.button(
-                        submit_label,
-                        type="primary",
-                        disabled=not selected,
-                        width="stretch",
-                        key=f"p_multi_submit_{code}_{q_idx}",
-                    )
+                    end_click = st.button(label, type="primary", width="stretch", key=f"p_multi_submit_{code}_{q_idx}")
+                with top_slot.container(key="psendtop"):
+                    top_click = st.button(label, type="primary", width="stretch", key=f"p_multi_submit_top_{code}_{q_idx}")
+                submitted = end_click or top_click
+                if submitted and not selected:
+                    submitted = False
+                    st.toast("עוד לא סימנת תשובה. סמן לפחות אחת ולחץ שוב.")
             if submitted:
                 ok, msg = store.submit_answer(code, player_id, q_idx, selected)
                 if not ok:
